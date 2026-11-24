@@ -105,8 +105,20 @@ class DeclareTest(unittest.TestCase):
       with self.assertRaises(ValueError) as ctx:
         translated("volatile Buffer a[16], b[16];\n@declare {\n  Transfer in = { memory: a, count: 15 };\n  Transfer(Words) w = { memory: a, count: 15 };\n  " + declaration + "\n}\n")
       self.assertEqual(str(ctx.exception), message)
-    with self.assertRaisesRegex(ValueError, r"line 2: Transfer\(Halves\) is not generated yet"):
-      translated("volatile Buffer a[4];\n@declare { Transfer(Halves) h = { memory: a, count: 3 }; }\n")
+    halves = "volatile Buffer a[16], b[16];\n@declare {\n  Transfer(Halves) h = { memory: a, count: 3, gap: 1, step: 4, group: { size: 1, outer: 4, inner: 1 } };\n}\n.kernel k direct {\n  .load { .transfer = h; .scope = global; .offsets { .top0 = 0; } }\n  .store { .transfer = { ...h, memory: b, count: 1 }; .scope = global; .offsets { .base0 = 0; } }\n  Agu t = { count: 7 };\n  .pe0 { .top = t; .spad = top0 + top0; }\n}\n@kernel k config | exec\nvoid f(void) {}\n"
+    out = code(halves)
+    for line in (
+      "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
+      "VmegTransferHalves vmeVarH = { a, 3, 1, 4, 1, 4, 1 };",
+      "vme_dma(CTRL, VALUE, 0x52);",
+      "vme_dma(CTRL, VALUE, 0x5a);",
+      "vmeTransferLoadHalves(&vmeVarH, VME_TOP_BUFF0_WOFF);",
+      "VmegTransferHalves vmeCopyVar = vmeVarH;",
+      "vmeTransferStoreHalves(&vmeCopyVar, VME_BASE_BUFF0_WOFF);",
+    ):
+      self.assertIn(line, out)
+    with self.assertRaisesRegex(ValueError, r"line 2: Transfer\(Bytes\) is not generated yet"):
+      translated("volatile Buffer a[4];\n@declare { Transfer(Bytes) b = { memory: a, count: 3 }; }\n")
 
 
 TRANSFER_ARRAY_LOOP = """

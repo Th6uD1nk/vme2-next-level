@@ -192,6 +192,18 @@ class TransferValuesTest(unittest.TestCase):
       dma_lines("{ memory: arr, count: 0 - 1 }")
     self.assertIn("cannot be negative", str(caught.exception))
 
+  def test_halves_transfer_emits_16bit_ctrl_and_fields(self):
+    text = (
+      "volatile Buffer src[16], dst[16];\n.kernel k direct {\n"
+      "  Transfer(Halves) h = { memory: src, count: 1, gap: 3, step: 8, group: { size: 1, outer: 4, inner: 1 } };\n"
+      "  Transfer(Halves) s = { memory: dst, count: 3, step: 4 };\n"
+      "  .load { .transfer = h; .scope = global; }\n  .store { .transfer = s; .scope = global; }\n"
+      "}\n@kernel k config | exec\nvoid f() { }\n"
+    )
+    out = render(text, find_blocks(text), "t.vmeg.c")
+    for line in ("vme_dma(ITERATION, DIMS, 1, 3);", "vme_dma(ITERATION, STEP, 8);", "vme_dma(GROUP, SIZE, 1);", "vme_dma(GROUP, STEPS, 4, 1);", "vme_dma(CTRL, VALUE, 0x52);", "vme_dma(CTRL, VALUE, 0x5a);"):
+      self.assertIn(line, out)
+
 
 class TransferListingTest(unittest.TestCase):
   def test_the_listing_shows_the_words_of_a_transfer_with_an_unknown_macro_as_a_text(self):
@@ -212,12 +224,15 @@ if __name__ == "__main__":
 
 class WordsOfATransferTest(unittest.TestCase):
   def test_the_words_written_are_the_count_plus_one_and_the_repetitions_of_a_step_of_0_are_multiplied(self):
-    basic, extended = TRANSFER_KINDS["basic"], TRANSFER_KINDS["Words"]
+    basic, extended, halves = TRANSFER_KINDS["basic"], TRANSFER_KINDS["Words"], TRANSFER_KINDS["Halves"]
     self.assertEqual(basic.words({"count": 15}), 16)
     self.assertEqual(extended.words({"count": 15, "gap": 3, "step": 4}), 16)
     self.assertEqual(extended.words({"count": 1, "gap": 23, "step": 0}), 48)
     self.assertEqual(extended.words({"count": 1, "step": 0}), 2)
     self.assertEqual(extended.words({"count": "HEADER", "gap": 3, "step": 0}), "((HEADER + 1) * 4)")
+    self.assertEqual(halves.words({"count": 0, "gap": 3}), 4)
+    self.assertEqual(halves.words({"count": 1, "gap": 3, "step": 8}), 8)
+    self.assertEqual(halves.words({"count": "N", "gap": 1}), "((N + 1) * 2)")
 
 
 class OffsetsOfATransferTest(unittest.TestCase):
