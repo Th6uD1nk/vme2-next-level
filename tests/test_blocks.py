@@ -450,6 +450,39 @@ class KernelBlockTest(unittest.TestCase):
       render(text, find_blocks(text), "x.vmeg.c")
     self.assertIn("clear is for a direct, extended or pipeline kernel, kernel 'k' is memory", str(caught.exception))
 
+  def test_async_block_injects_on_direct_memory_exec_and_multi_kernel(self):
+    direct = (
+      "volatile Buffer g[4];\n.kernel k direct {\n  Transfer t = { memory: g, count: 1 };\n"
+      "  .store { .transfer = t; .scope = global; .offsets { .base0 = 0; } }\n}\n"
+      "void f() {\n  @kernel k config | exec {\n    .async {\n      a();\n    }\n    .async { b(); }\n    after();\n  }\n}\n"
+    )
+    out = render(direct, find_blocks(direct), "x.vmeg.c")
+    self.assertIn("vmeLibStart();\n    k();\n    vmeLibProcessAsync();\n    a();\n    b();\n    vmeLibFinishAsync();\n    kTStore(g, VME_BASE_BUFF0_WOFF);", out)
+    self.assertLess(out.index("kTStore"), out.index("after();"))
+
+    lone_exec = ".kernel k direct {\n}\nvoid f() {\n  @kernel k exec {\n    .async { work(); }\n  }\n}\n"
+    self.assertIn("vmeLibTrigger();\n    work();\n    meCoreDMACPrimWaitVMEFinish();", render(lone_exec, find_blocks(lone_exec), "x.vmeg.c"))
+
+    memory = ".kernel k memory {\n}\nvoid f() {\n  @kernel k build | config | exec {\n    .async { m(); }\n  }\n}\n"
+    self.assertIn("vmeLibLoadCustomContext(kContext);\n    vmeLibProcessAsync();\n    m();\n    vmeLibFinishAsync();", render(memory, find_blocks(memory), "x.vmeg.c"))
+
+    multi = ".kernel a direct {\n}\n.kernel b direct {\n}\nvoid f() {\n  @kernel a config | exec, b config | exec {\n    .async { x(); }\n    .async { y(); }\n  }\n}\n"
+    out = render(multi, find_blocks(multi), "x.vmeg.c")
+    self.assertIn("a();\n    vmeLibProcessAsync();\n    x();\n    vmeLibFinishAsync();\n    vmeLibStart();\n    b();\n    vmeLibProcessAsync();\n    y();\n    vmeLibFinishAsync();", out)
+
+  def test_async_block_errors(self):
+    cases = {
+      ".kernel k direct {\n}\nvoid f() {\n  @kernel k config | exec {\n    .async;\n  }\n}\n": "expected '{' after .async",
+      ".kernel k direct {\n}\nvoid f() {\n  @kernel k config | exec {\n    if (x) { .async { a(); } }\n  }\n}\n": ".async must be at the top level of the @kernel block",
+      ".kernel k direct {\n}\nvoid f() {\n  @kernel k config {\n    .async { a(); }\n  }\n}\n": ".async requires an exec action in @kernel",
+      ".kernel k direct {\n}\nvoid f() {\n  @kernel k async {\n    .async { a(); }\n  }\n}\n": ".async requires an exec action in @kernel",
+    }
+    for text, message in cases.items():
+      with self.subTest(text=text):
+        with self.assertRaises(ValueError) as caught:
+          render(text, find_blocks(text), "x.vmeg.c")
+        self.assertIn(message, str(caught.exception))
+
 
 KERNEL = ".kernel k direct {\n  Transfer t = { memory: g, count: 3 };\n  .load { .transfer = t; .scope = global; .offsets { .top0 = 0; } }\n}\n"
 
