@@ -889,3 +889,13 @@ class ReadAguCycTest(unittest.TestCase):
     self.assertIn("vme_pe0(agu_top(MODE), VME_DEF_MODE, vme_cyc(0));", out)
     self.assertTrue(any("pe1 shares the top Agu 't' with pe0" in msg for _, msg in warnings))
 
+  def test_write_cyc_auto_on_staging_only_pe(self):
+    primary = ".kernel k direct {\n  Staging s;\n  .pe0 { .top = { count: 3 }; .write = { count: 3, cyc: auto }; s = top0; }\n}\n@kernel k config | exec\nvoid f() { }\n"
+    out_p = render(primary, find_blocks(primary), "p.vmeg.c")
+    self.assertIn("vme_pe0(agu_write(MODE), VME_DEF_MODE, vme_cyc(6));", out_p)
+    self.assertNotIn("SWEN", out_p)
+    secondary = ".kernel k direct {\n  Staging s;\n  .pe0 { .top = { count: 3 }; .write = { count: 3, cyc: auto }; s = (top0 + 1) + 2; }\n}\n@kernel k config | exec\nvoid f() { }\n"
+    out_s = render(secondary, find_blocks(secondary), "s.vmeg.c")
+    self.assertIn("vme_pe0(agu_write(MODE), VME_DEF_MODE, vme_cyc(9));", out_s)
+    self.assertIn("vme_icn(SWEN, fu_on(0b1000));", out_s)
+
