@@ -365,11 +365,21 @@ def inject_async_blocks(lines, async_list):
   return [item for i, line in enumerate(lines) for item in (["vmeLibProcessAsync();", *slot_map[i], "vmeLibFinishAsync();"] if i in slot_map and line == "vmeLibFinish();" else [line, *slot_map.get(i, [])])]
 
 
-def kernel_actions(name, actions, mode="direct", built=False, args="", memory=None):
+def staged_calls(name, stages, args):
+  lines = []
+  for i in range(0, stages, 2):
+    lines += ["vmeLibStart();", f"{name}Stage{i}({args});", "vmeLibProcessAsync();"]
+    if i + 1 < stages:
+      lines += ["_vmeLibStart();", f"{name}Stage{i + 1}({args});", "vmeLibProcessAsync();"]
+    lines.append("vmeLibFinishAsync();")
+  return lines
+
+
+def kernel_actions(name, actions, mode="direct", built=False, args="", memory=None, stages=0):
   if "build" in actions:
     made = [f"{name}Context = {name}({args or 0});"] if memory is None else [f"{name}Build((void*){memory}{', ' + args if args else ''});"]
     rest = tuple(action for action in actions if action != "build")
-    return made + kernel_actions(name, rest, mode, True, args, memory) if rest else made
+    return made + kernel_actions(name, rest, mode, True, args, memory, stages) if rest else made
   clear = ["vmeLibSetFlow(2);", "vmeLibSetFlow(8);", "vmeLibSetFlow(3);", "meLibSync();"] if "clear" in actions else []
   actions = tuple(action for action in actions if action != "clear")
   if not actions:
@@ -381,12 +391,14 @@ def kernel_actions(name, actions, mode="direct", built=False, args="", memory=No
   if mode == "pipeline":
     if set(actions) != {"config", "exec"}:
       raise ValueError(f"{name}: pipeline kernels must be called with config | exec")
-    return clear + load
+    return clear + (staged_calls(name, stages, args) if stages else load)
   if "async" in actions:
     if "config" not in actions:
       return clear + ["vmeLibTrigger();"]
     return clear + [ASYNC_START] + load + ["vmeLibProcessAsync();", ASYNC_END]
   if len(set(actions)) == 2:
+    if mode == "extended" and stages:
+      return clear + staged_calls(name, stages, args)
     finish = ["vmeLibProcessAsync();", "vmeLibFinishAsync();"] if mode == "extended" else ["vmeLibFinish();"]
     return clear + ["vmeLibStart();"] + load + finish
   if actions[0] == "config":
@@ -403,11 +415,12 @@ def kernel_arguments(registry, name, pairs):
   return ", ".join(given[parameter] for parameter in registry["kernels"][name][0]["params"] if parameter in given)
 
 
-def kernel_lines(registry, name, actions, pairs=(), memory=None):
+def kernel_lines(registry, name, actions, pairs=(), memory=None, staged=False):
   args = kernel_arguments(registry, name, pairs)
+  stages = registry["kernels"][name][0].get("stages", 1) if staged else 0
   if set(actions) <= {"build", "clear"}:
-    return kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory)
-  return kernel_uploads(registry, name) + kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory) + kernel_downloads(registry, name)
+    return kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages)
+  return kernel_uploads(registry, name) + kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages) + kernel_downloads(registry, name)
 
 
 def kernel_uploads(registry, name):
@@ -595,7 +608,7 @@ def call_edits(text, blocks, quoted, on_process_starts, registry, assigned, memo
       if async_list and not any("exec" in actions for _, actions in calls):
         line = text.count("\n", 0, block[1]) + 1
         raise ValueError(f"line {line}: .async requires an exec action in @kernel")
-      body = [call for (name, actions), (_, pairs), (_, memory) in zip(calls, assigned[block[1]], memories[block[1]]) for call in kernel_lines(registry, name, actions, pairs, memory)]
+      body = [call for (name, actions), (_, pairs), (_, memory) in zip(calls, assigned[block[1]], memories[block[1]]) for call in kernel_lines(registry, name, actions, pairs, memory, bool(async_list))]
       lines = ([] if build_only(text, block) else [ENABLE]) + inject_async_blocks(body, async_list)
       edits.append((block[3], brace - block[3], indent + "{" + "".join(f"\n{indent}  {line}" if line else "\n" for line in lines)))
       continue

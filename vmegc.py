@@ -107,9 +107,11 @@ def translate(text, blocks, path, registry=None, warnings=None, compat=None):
   check_buffers(text, toks, blocks)
   found = []
   codes = []
+  staged_kernels = {call["name"] for call in registry["calls"] if call.get("has_async")}
   for block in blocks:
     began = time.perf_counter()
-    codes.append(generate(text, block, found, compat))
+    staged = block[0] == "kernel" and kernel_name(text, block) in staged_kernels
+    codes.append(generate(text, block, found, compat, staged))
     if block[0] == "kernel":
       print(f"vmegc: kernel {kernel_name(text, block)} transpiled ({(time.perf_counter() - began) * 1000:.0f} ms)", file=sys.stderr, flush=True)
   records, per_block, call_params, call_memories = block_statement_records(text, blocks)

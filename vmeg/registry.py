@@ -240,14 +240,20 @@ def check_calls(registry):
 
 def needed_prototypes(registry, path):
   names = {}
+  staged = set()
   for call in registry["calls"]:
     definitions = registry["kernels"].get(call["name"], [])
     if call["path"] == path and definitions and definitions[0]["path"] != path:
       names[call["name"]] = True
+      if call.get("has_async"):
+        staged.add(call["name"])
   found = []
   for name in names:
-    if registry["kernels"][name][0]["mode"] == "memory":
+    info = registry["kernels"][name][0]
+    if info["mode"] == "memory":
       found += [f"void* {name}(void*);", f"extern void* {name}Context;"]
     else:
       found.append(f"void {name}();")
+      if name in staged and info["mode"] in ("extended", "pipeline"):
+        found += [f"void {name}Stage{i}();" for i in range(info.get("stages", 1))]
   return found
