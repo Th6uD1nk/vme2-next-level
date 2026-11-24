@@ -35,7 +35,7 @@ void run(void) {
 
 - `@kernel` is written above a function, not inside it. Inside a function the call is a block, `@kernel add config | exec { … }` ([11](blocks.md)).
 - A kernel that declares parameters ([3.3.4](kernel.md#334-parameters)) is called in a block, which gives the values ([11.3.1](blocks.md#1131-the-params-of-a-call)).
-- Every kernel of the project is called at least once, by a function or by a block. A kernel that nothing calls is an error ([10.6](#106-errors)).
+- A kernel that nothing calls emits a warning.
 - The kernel can be defined in another file of the project ([1.2](running.md#12-several-files)).
 - `@context` is a synonym of `@kernel` ([2.8](language.md#28-synonyms)).
 
@@ -162,7 +162,6 @@ The messages start with `line N:`, left out here.
 
 | Section | Message | Cause |
 |---|---|---|
-| [10.1](#101-the-call-of-a-kernel) | `kernel 'k' is never called, add a function marked with @kernel k config \| exec or a block @kernel k config \| exec { ... }` | a kernel that no function and no block calls |
 | [10.1](#101-the-call-of-a-kernel) | `@kernel refers to an unknown kernel 'zz' (kernels: k)` | a name in the call that is not a kernel of the project. The message lists the kernels, or says that there is none |
 | [10.2](#102-the-actions) | `expected build, config, exec, async or clear after the kernel name` | a kernel name with no action after it |
 | [10.2](#102-the-actions) | `expected an action after \|` | a word after `\|` that is not an action |

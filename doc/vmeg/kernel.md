@@ -31,7 +31,7 @@
 - `name` is the name of the kernel. It is unique in the project: two kernels with the same name, in the same file or in two files, are an error.
 - `mode` is `direct`, `memory`, `extended` or `pipeline` ([3.2](#32-modes)). It is compulsory and there is only one.
 - A kernel is written at the top level of a file, not inside a function. `.context` is a synonym of `.kernel` ([2.8](language.md#28-synonyms)).
-- A kernel that no `@kernel` calls, in any file of the project, is an error: see [Calling a kernel](calling.md).
+- A kernel that no `@kernel` calls, in any file of the project, emits a warning: see [Calling a kernel](calling.md).
 
 ## 3.2 Modes
 
@@ -179,7 +179,6 @@ icn xpcr = 5, skew = 0x10;
 | Section | Message | Cause |
 |---|---|---|
 | [3.1](#31-header) | `the kernel 'k' is already defined at file line N` | two kernels with the same name in the project |
-| [3.1](#31-header) | `kernel 'k' is never called, add a function marked with @kernel k config \| exec …` | no `@kernel` calls the kernel |
 | [3.2](#32-modes) | `unknown kernel option 'wrong' (direct, memory, extended, pipeline)` | a mode other than `direct`, `memory`, `extended` or `pipeline` |
 | [3.2](#32-modes) | `duplicate kernel option 'direct'` | the same mode written twice |
 | [3.2](#32-modes) | `a kernel is either direct or memory, not both` | both modes |
