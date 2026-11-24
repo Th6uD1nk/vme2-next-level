@@ -160,6 +160,7 @@ The syntax and the technical elements of vmeg, with the section that describes e
 | the vmeg statements of a block | [11.3](blocks.md#113-the-vmeg-statements-of-a-block) |
 | `.params = { }`, `.params { }` | [11.3.1](blocks.md#1131-the-params-of-a-call) |
 | `.memory` | [11.3.2](blocks.md#1132-the-memory-config-of-a-call) |
+| `.async { }` | [11.3.3](blocks.md#1133-the-async-blocks-of-a-call) |
 | blocks in a row | [11.4](blocks.md#114-blocks-in-a-row) |
 
 ## 15.12 Other

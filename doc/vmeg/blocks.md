@@ -200,6 +200,32 @@ void run(void) {
 - A `.memory` can be written anywhere in the block. Like the `.params`, it copies nothing and leaves nothing in the C code of the block.
 - The check that a `memory` kernel is built ([10.2](calling.md#102-the-actions)) looks at the kernel: a `build` anywhere in the project is enough, whatever memory config it uses.
 
+### 11.3.3 The .async blocks of a call
+
+A `.async { ... }` block inside a `@kernel` block lets you run C or C++ code on the Media Engine while the VME is running, before waiting for the VME to finish.
+
+```c
+void run(void) {
+  @kernel pipe config | exec {
+    .async {
+      step0();
+    }
+    .async {
+      step1();
+    }
+    after();
+  }
+}
+```
+
+**Rules:**
+
+- `.async { ... }` can only be written at the top level of a `@kernel` block that executes a kernel (`exec` or `config | exec`).
+- When several `.async { ... }` blocks are chained in the same `@kernel` block, `vmegc` interleaves them in order between the VME triggers of the call (across passes of an `extended` or `pipeline` kernel, or across kernels of a multi-kernel call).
+- If there are more `.async { ... }` blocks than VME triggers in the `@kernel` block, the remaining blocks run one after the other under the last trigger, before waiting for the VME to finish.
+- An empty `.async {}` skips one trigger slot so the next `.async { ... }` attaches to the following stage.
+- Any `.store` of the kernel and the remaining C code of the `@kernel` block (`after();` above) still run once the VME has finished.
+
 ## 11.4 Blocks in a row
 
 Blocks written one after the other, with nothing between them, form a row. The VME is enabled once at the start of the row and disabled once at its end.
@@ -254,3 +280,6 @@ The messages start with `line N:`, left out here. A block gives the errors of a 
 | [11.3.2](#1132-the-memory-config-of-a-call) | `the kernel 'd' is direct, it has no memory config, its .memory is auto` | a `.memory` other than `auto` for a `direct` kernel |
 | [11.3.2](#1132-the-memory-config-of-a-call) | `expected a value` | a `.memory =` with nothing after it |
 | [11.3.2](#1132-the-memory-config-of-a-call) | `expected ';' after .memory = ...` | a `.memory` without its `;` |
+| [11.3.3](#1133-the-async-blocks-of-a-call) | `expected '{' after .async` | `.async` not followed by `{ ... }` |
+| [11.3.3](#1133-the-async-blocks-of-a-call) | `.async must be at the top level of the @kernel block` | `.async { ... }` nested inside a C block such as `if` or `for` |
+| [11.3.3](#1133-the-async-blocks-of-a-call) | `.async requires an exec action in @kernel` | `.async { ... }` in a `@kernel` block with no `exec` action |
