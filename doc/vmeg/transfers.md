@@ -226,7 +226,7 @@ With `step: 0`, `count` and `gap` do not have their meaning of [9.2.1](#921-the-
 
 ### 9.2.5 Transfer(Halves)
 
-`Transfer(Halves)` transfers 16-bit halves between memory and 24-bit scratchpad words (DMAC `0x52` on `.load`, `0x5a` on `.store`). It is supported in kernels, in `@declare` (including spread), and in `vmee`.
+`Transfer(Halves)` transfers 16-bit halves between memory and 24-bit scratchpad words. It is supported in kernels, in `@declare` (including spread), and in `vmee`.
 
 ```c
 Transfer(Halves) packed = { memory: buf, count: 0, gap: 31 };

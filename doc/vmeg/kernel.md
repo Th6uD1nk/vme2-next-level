@@ -66,7 +66,7 @@ A memory kernel is written in a context in RAM (`build`), then the context is se
 
 An extended kernel compiles as a `direct` kernel across up to two chained passes: `.pe0` to `.pe3` run in Pass 1 (scratchpad words `0` to `1023`), and `.pe4` to `.pe7` run in Pass 2 (words `1024` to `2047`, automatic `+ 0x400` offset).
 
-- When both passes are active, `vmegc` emits `vmeLibProcessAsync();` and `_vmeLibStart();` between Pass 1 and the Pass 2 register delta. Calling `@kernel name config | exec` emits `vmeLibStart();` before the kernel call and closes with `vmeLibProcessAsync();` and `vmeLibFinishAsync();`.
+- When both passes are active, Pass 1 runs to completion before Pass 2 starts, within a single `@kernel name config | exec` call.
 - `Staging` variables written in Pass 1 can be read in Pass 2 (`vmegc` bridges them through the low half of `base0`..`base3` automatically); reading Pass 2 staging values from Pass 1 and redirecting outputs with `.spad[n]` are rejected.
 
 ### 3.2.4 pipeline
