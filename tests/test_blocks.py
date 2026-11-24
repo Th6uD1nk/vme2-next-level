@@ -91,8 +91,9 @@ class RenderTest(unittest.TestCase):
     with self.assertRaises(ValueError):
       render(unknown, find_blocks(unknown), "t.vmeg.c")
     forgotten = kernels + "@kernel a config | exec, b config | exec\nvoid r() { }\n"
-    with self.assertRaises(ValueError):
-      check_calls(project_registry([("t.vmeg.c", forgotten)]))
+    warnings = check_calls(project_registry([("t.vmeg.c", forgotten)]))
+    self.assertEqual(len(warnings), 1)
+    self.assertIn("kernel 'c' is never called", warnings[0][2])
 
   def test_global_sources_must_be_declared_with_buffer(self):
     def build(declarations):
@@ -221,15 +222,15 @@ class RenderTest(unittest.TestCase):
     with self.assertRaises(SystemExit):
       default_output("a.cpp")
 
-  def test_every_kernel_needs_a_decorated_function(self):
+  def test_unused_kernel_warns_instead_of_failing(self):
     kernel = ".kernel k direct {\n  icn skew = 0;\n}\n"
-    with self.assertRaises(ValueError) as ctx:
-      check_calls(project_registry([("t.vmeg.c", kernel)]))
-    self.assertIn("t.vmeg.c: line 1", str(ctx.exception))
-    self.assertIn("'k'", str(ctx.exception))
+    warnings = check_calls(project_registry([("t.vmeg.c", kernel)]))
+    self.assertEqual(len(warnings), 1)
+    self.assertEqual(warnings[0][:2], ("t.vmeg.c", 1))
+    self.assertIn("'k'", warnings[0][2])
     text = kernel + "@kernel k config | exec\nvoid run() { }\n"
-    check_calls(project_registry([("t.vmeg.c", text)]))
-    check_calls(project_registry([("a.vmeg.c", kernel), ("b.vmeg.c", "@kernel k config | exec\nvoid run() { }\n")]))
+    self.assertEqual(check_calls(project_registry([("t.vmeg.c", text)])), [])
+    self.assertEqual(check_calls(project_registry([("a.vmeg.c", kernel), ("b.vmeg.c", "@kernel k config | exec\nvoid run() { }\n")])), [])
 
   def test_buffer_keyword(self):
     text = 'volatile Buffer a[4];\nconst char* s = "Buffer";\n/* Buffer */\nint Buffers, MyBuffer;\nvoid f(void) { static volatile Buffer b[2]; }\n'
@@ -549,7 +550,7 @@ class RegistryTest(unittest.TestCase):
     out = translate(b, find_blocks(b), "b.vmeg.c", registry)
     self.assertIn("extern volatile u32 __attribute__((aligned(64))) g[4];\nvoid k();\n", out)
     self.assertIn("  {\n    vmeLibEnable();\n    kTLoad(g, VME_TOP_BUFF0_WOFF);\n    meCoreDMACPrimWaitTransferFinish();\n    vmeLibStart();\n    k();\n    vmeLibFinish();\n", out)
-    self.assertIn("never called", self.failure(check_calls, [("a.vmeg.c", a)]))
+    self.assertIn("never called", check_calls(project_registry([("a.vmeg.c", a)]))[0][2])
 
 
 def waits_after(names):

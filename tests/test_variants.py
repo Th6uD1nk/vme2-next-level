@@ -37,9 +37,13 @@ class VariantsTest(unittest.TestCase):
     self.assertEqual(text.count("@kernel shifted_"), 3)
     self.assertEqual(text.count(".kernel shifted_"), 3)
 
-  def test_a_kernel_never_called_is_refused(self):
-    with self.assertRaisesRegex(ValueError, "line 1: kernel 'shifted' is never called"):
-      expand_variants(call(""))
+  def test_a_kernel_never_called_warns(self):
+    warnings = []
+    text = expand_variants(call(""), warnings=warnings)
+    self.assertNotIn(".kernel", text)
+    self.assertEqual(len(warnings), 1)
+    self.assertEqual(warnings[0][0], 1)
+    self.assertIn("kernel 'shifted' is never called", warnings[0][1])
 
   def test_a_with_in_a_block_of_the_kernel_is_refused(self):
     text = ".kernel k direct\n{\n  Agu t = { count: 3 };\n  .pe0 { .with a in 0..1; .top = t; .spad = top0 | top0; }\n}\n"

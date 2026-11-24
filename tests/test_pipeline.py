@@ -72,9 +72,10 @@ class PipelineRegistryAndListingTest(unittest.TestCase):
     self.assertTrue(entry["stores"][0]["auto_store"])
     self.assertEqual(entry["stores"][0]["links"], [("BASE_0", 16, "", "out", False)])
     self.assertEqual(needed_prototypes(reg, "c.vmeg.c"), ["void p();"])
-    check_calls(reg)
-    with self.assertRaisesRegex(ValueError, "kernel 'p' is never called"):
-      check_calls(project_registry([("p.vmeg.c", kernel_src)]))
+    self.assertEqual(check_calls(reg), [])
+    warnings = check_calls(project_registry([("p.vmeg.c", kernel_src)]))
+    self.assertEqual(len(warnings), 1)
+    self.assertIn("kernel 'p' is never called", warnings[0][2])
     listed = format_listing(emulations(kernel_src), [])
     self.assertIn("kernel p (pipeline,", listed)
     self.assertIn("BASE_0  16 words  to out", listed)
