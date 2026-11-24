@@ -209,7 +209,7 @@ def main(argv=None):
         parser.error(f"no kernel '{args.kernel}' ({', '.join(known) if known else 'there is no kernel in these files'})")
     for path, text, blocks in found:
       for kind, start, open_pos, end in blocks:
-        if kind in ("kernel-block-end", "block-statement"):
+        if kind in ("kernel-block-end", "block-statement", "async-block"):
           continue
         if args.kernel is not None and not (kind == "kernel" and kernel_name(text, (kind, start, open_pos, end)) == args.kernel):
           continue

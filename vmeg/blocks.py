@@ -95,6 +95,19 @@ def read_block_statements(text, items, open_index, close):
       while items[k][1] != ";" or items[k][4] != depth:
         k += 1
       stop = k
+    elif kind == "punct" and value == "." and j + 1 < len(items) and items[j + 1][1] == "async":
+      line = text.count("\n", 0, start) + 1
+      if not contexts.get(depth):
+        raise ValueError(f"line {line}: .async must be at the top level of the @kernel block")
+      if j + 2 >= len(items) or items[j + 2][1] != "{":
+        raise ValueError(f"line {line}: expected '{{' after .async")
+      k = j + 2
+      end_pos = block_end(text, items, j + 2, start, ".async")
+      while items[k][3] < end_pos:
+        k += 1
+      statements.append(("async-block", start, items[j + 2][2], items[k][3]))
+      j = k + 1
+      continue
     elif kind == "punct" and value == "." and j + 2 < len(items) and items[j + 1][1] in ("load", "store") and items[j + 2][1] == "{":
       k = j + 2
       while items[k][3] < block_end(text, items, j + 2, start, f".{items[j + 1][1]}"):

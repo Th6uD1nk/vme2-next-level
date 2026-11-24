@@ -1493,7 +1493,7 @@ def generate(text, block, warnings=None, compat=None):
   kind = block[0]
   if kind == "declare":
     return declare_code(text, block)
-  if kind in ("decorator", "emulate", "emulate-block", "emulate-block-end", "kernel-block", "block-statement"):
+  if kind in ("decorator", "emulate", "emulate-block", "emulate-block-end", "kernel-block", "block-statement", "async-block"):
     return ""
   if kind == "kernel-block-end":
     return DISABLE
