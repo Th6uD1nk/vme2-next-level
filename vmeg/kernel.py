@@ -995,6 +995,10 @@ def emit_statement(statement, env, lines, state):
     pe, phys, target = pe_pass(statement[1], env, state)
     last, depth = place(state, target["lines"], phys, flatten(fold(statement[3], env), staging_refs(state, pe), state["compat"], 7 if state["extended"] else 3), statement[-1], target)
     variable.update({"pe": pe, "unit": last, "line": statement[-1], "depth": depth})
+    if (phys, "operation") not in target["set"]:
+      target["depths"][phys] = depth
+      if last == 1:
+        target["secondary"].add(phys)
   elif kind == "peblock":
     for inner in sorted(statement[1], key=lambda item: item[0] != "remap"):
       emit(inner, env, lines, state)
