@@ -12,6 +12,7 @@
   - [9.2.2 Where each field applies](#922-where-each-field-applies)
   - [9.2.3 The group](#923-the-group)
   - [9.2.4 step: 0](#924-step-0)
+  - [9.2.5 Transfer(Halves)](#925-transferhalves)
 - [9.3 .load and .store](#93-load-and-store)
 - [9.4 The offsets](#94-the-offsets)
 - [9.5 Unknown names in a Transfer](#95-unknown-names-in-a-transfer)
@@ -47,7 +48,7 @@ Transfer(Words) spread = { memory: input, count: 15, step: 4 };
 - Each type has its own fields: a field that is not in the type is refused ([9.6](#96-errors)).
 - The numbers cannot be negative. They are numbers known at compile time, or a name that is not known yet ([9.5](#95-unknown-names-in-a-transfer)).
 - The name of a `Transfer` is declared once, whatever the type of the variables ([2.2.2](language.md#222-names)).
-- Currently not supported: the `.load` and the `.store` of a `Transfer(Halves)` and of a `Transfer(Bytes)`. The types are read, nothing is generated.
+- Currently not supported: the `.load` and the `.store` of a `Transfer(Bytes)`. The type is read, nothing is generated.
 
 ### 9.1.1 A Transfer of a @declare
 
@@ -78,7 +79,7 @@ volatile Buffer a[16], b[16];
 
 - A `Transfer` of a `@declare` is used in a `.load` or a `.store` like a `Transfer` of a kernel ([9.3](#93-load-and-store)).
 - The fields of the type that the declaration leaves out are 0 for every use. A `Transfer` of a kernel leaves them as they are.
-- A `Transfer(Halves)` and a `Transfer(Bytes)` in a `@declare` are refused ([9.6](#96-errors)).
+- A `Transfer(Bytes)` in a `@declare` is refused ([9.6](#96-errors)).
 
 ### 9.1.2 The spread
 
@@ -222,6 +223,29 @@ With `step: 0`, `count` and `gap` do not have their meaning of [9.2.1](#921-the-
 **Rules:**
 
 - A repetition reads `gap + 1` words of the array, so the array has to be at least that long.
+
+### 9.2.5 Transfer(Halves)
+
+`Transfer(Halves)` transfers 16-bit halves between memory and 24-bit scratchpad words (DMAC `0x52` on `.load`, `0x5a` on `.store`). It is supported in kernels, in `@declare` (including spread), and in `vmee`.
+
+```c
+Transfer(Halves) packed = { memory: buf, count: 0, gap: 31 };
+Transfer(Halves) strided = { memory: buf, count: 15, step: 4 };
+```
+
+| Field | Meaning in `Transfer(Halves)` | Unit |
+|---|---|---|
+| `count` | number of iterations, minus one | iterations |
+| `gap` | consecutive 16-bit halves per iteration, minus one | 16-bit halves |
+| `step` | distance between iterations in memory (multiple of 2; `0` repeats) | bytes |
+| `group` | scratchpad layout (`size`, `outer`, `inner`), same as `Transfer(Words)` | words |
+
+**Rules:**
+
+- Total scratchpad words transferred: `(count + 1) * (gap + 1)`. Two 16-bit halves fill one 32-bit word of memory (low 16 bits first, then high 16 bits).
+- On `.load`, both 16-bit halves are independently sign-extended from signed 16 bits to signed 24 bits in the scratchpad.
+- On `.store`, only the low 16 bits of each scratchpad word are written to memory, without overwriting the adjacent 16-bit half.
+- Memory addresses must be 2-byte aligned and `step` must be a multiple of 2 bytes.
 
 ## 9.3 .load and .store
 
@@ -377,13 +401,13 @@ The messages start with `line N:`, left out here.
 | [9.1.2](#912-the-spread) | `Transfer w: unknown field 'foo' of group (size, outer, inner)` | a field of `group` that does not exist |
 | [9.1.2](#912-the-spread) | `Transfer w: the field 'inner' of group is needed, outer and inner are one register` | `outer` without `inner`, or `inner` without `outer`, in a `group` that does not start with `...` |
 | [9.1.2](#912-the-spread) | `Transfer x is a Transfer(Words), its base 'in' is a Transfer` | a `Transfer` declared from a base of another type |
-| [9.1.1](#911-a-transfer-of-a-declare) | `Transfer(Halves) is not generated yet` | a `Transfer(Halves)` or a `Transfer(Bytes)` in a `@declare` |
+| [9.1.1](#911-a-transfer-of-a-declare) | `Transfer(Bytes) is not generated yet` | a `Transfer(Bytes)` in a `@declare` |
 | [9.3](#93-load-and-store) | `.load needs a .transfer = name;` | a `.load` or a `.store` without `.transfer` |
 | [9.3](#93-load-and-store) | `unknown Transfer variable 'zzz'` | `.transfer = zzz;` with a name that is not a `Transfer` |
 | [9.3](#93-load-and-store) | `unknown attribute '.foo' of .load (.transfer, .scope, .offsets)` | an attribute that does not exist |
 | [9.3](#93-load-and-store) | `.transfer is already written in this .load` | the same attribute written twice |
 | [9.3](#93-load-and-store) | `.scope must be local or global` | `.scope` with another value |
-| [9.3](#93-load-and-store) | `this .load is not generated yet (only Transfer and Transfer(Words))` | a `.load` or a `.store` that uses a `Transfer(Halves)` or a `Transfer(Bytes)` |
+| [9.3](#93-load-and-store) | `this .load is not generated yet (only Transfer, Transfer(Words) and Transfer(Halves))` | a `.load` or a `.store` that uses a `Transfer(Bytes)` |
 | [9.4](#94-the-offsets) | `top0 is already set in this .load` | the same buffer twice in `.offsets` |
 | [9.4](#94-the-offsets) | `top[...]: buffer index must be a number from 0 to 3` | `top[i]` or `base[i]` with an index out of range |
 | [9.4](#94-the-offsets) | `unknown offset '.top4' (.top0 to .top3, .base0 to .base3)` | a buffer that does not exist |
