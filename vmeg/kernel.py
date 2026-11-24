@@ -1399,6 +1399,12 @@ def kernel_transfers(statements, macros=None, owner=None, extended=False, pipeli
   return state["loads"], state["stores"]
 
 
+def kernel_summary(statements, macros=None, owner=None, mode=None):
+  state = run_statements(statements, macros, owner, None, mode == "extended", mode == "pipeline")[1]
+  stages = len(state["passes"]) if mode == "pipeline" else len([p for p in state["passes"] if pass_active(p)] or [state["passes"][0]]) if mode == "extended" else 1
+  return state["loads"], state["stores"], stages
+
+
 def build_kernel(text, block, compat):
   _, start, open_pos, _ = block
   header = text[start:open_pos]
@@ -1427,6 +1433,7 @@ def build_kernel(text, block, compat):
   resolve_cross_stagings(state)
   active = [pass_state for pass_state in state["passes"] if pass_active(pass_state)] or [state["passes"][0]]
   finalized = [finalize_pass(state, pass_state) for pass_state in active]
+  state["stage_lines"] = [finalized[0], register_delta(active[0], active[1])] if len(active) == 2 else [finalized[0]]
   lines = finalized[0] + ["vmeLibProcessAsync();", "_vmeLibStart();"] + register_delta(active[0], active[1]) if len(active) == 2 else finalized[0]
   return name, options, lines, state
 
@@ -1489,7 +1496,16 @@ def declare_struct_types(text, blocks):
   return [TRANSFER_STRUCTS[kind] for kind in TRANSFER_STRUCTS if kind in kinds]
 
 
-def generate(text, block, warnings=None, compat=None):
+def stage_functions(name, signature, stage_lines):
+  return "\n".join(
+    f"void {name}Stage{i}({signature}) {{\n  volatile u32 VME_BASE_ADDR = VME_DATAPATH_BASE;\n"
+    + "".join(f"  {line}\n" for line in slines)
+    + "}"
+    for i, slines in enumerate(stage_lines)
+  )
+
+
+def generate(text, block, warnings=None, compat=None, staged=False):
   kind = block[0]
   if kind == "declare":
     return declare_code(text, block)
@@ -1510,4 +1526,7 @@ def generate(text, block, warnings=None, compat=None):
     return build + keep + f"void* {name}Context;"
   prelude = [] if "pipeline" in options else ["volatile u32 VME_BASE_ADDR = VME_DATAPATH_BASE;"]
   body = "".join(f"  {line}\n" for line in prelude + lines)
-  return f"void {name}({signature}) {{\n{body}}}"
+  main_fn = f"void {name}({signature}) {{\n{body}}}"
+  if staged and options[0] in ("extended", "pipeline"):
+    return main_fn + "\n\n" + stage_functions(name, signature, state["stage_lines"])
+  return main_fn

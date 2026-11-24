@@ -624,4 +624,5 @@ def compile_pipeline(state, env):
   alloc = assign_flow_buffers(sched, state["loads"])
   built = [build_pipeline_pass(p, alloc["alloc"], alloc["load_offsets"], alloc["count"], state, state["flow"][-1]) for p in alloc["passes"]]
   state["passes"] = built
+  state["stage_lines"] = [built[0]["lines"]] + [register_delta(built[i - 1], built[i]) for i in range(1, len(built))]
   return emit_pipeline_sequence(built), alloc["output_buffer"]

@@ -1,6 +1,6 @@
 from vmeg.blocks import decorator_calls, find_blocks, kernel_mode, kernel_name
-from vmeg.host import declarator_names, is_pointer, kernel_sources
-from vmeg.kernel import block_statement_records, kernel_transfers
+from vmeg.host import async_blocks_by_kernel, declarator_names, is_pointer, kernel_sources
+from vmeg.kernel import block_statement_records, kernel_summary
 from vmeg.macros import known_macros
 from vmeg.qformat import buffer_format
 from vmeg.parser import kernel_statements
@@ -73,7 +73,7 @@ def kernel_definitions(path, text, wanted=None):
     statements = kernel_statements(text, block, {})
     mode = kernel_mode(text, block)
     direct = mode in ("direct", "extended", "pipeline")
-    loads, stores = kernel_transfers(statements, known_macros(text, block[1]), name, mode == "extended", mode == "pipeline") if mode else ([], [])
+    loads, stores, stages = kernel_summary(statements, known_macros(text, block[1]), name, mode) if mode else ([], [], 1)
     found.append({
       "name": name,
       "path": path,
@@ -82,6 +82,7 @@ def kernel_definitions(path, text, wanted=None):
       "direct": direct,
       "loads": loads,
       "stores": stores,
+      "stages": stages,
       "params": [name for statement in statements if statement[0] == "paramsdef" for _, name in statement[1]],
     })
   return found
@@ -97,9 +98,11 @@ def block_definitions(path, text):
 
 
 def call_definitions(path, text):
+  blocks = find_blocks(text)
+  async_blocks = async_blocks_by_kernel(text, blocks)
   return [
-    {"name": name, "path": path, "line": text.count("\n", 0, block[1]) + 1, "block": block[0] == "kernel-block", "actions": actions}
-    for block in find_blocks(text) if block[0] in ("decorator", "kernel-block")
+    {"name": name, "path": path, "line": text.count("\n", 0, block[1]) + 1, "block": block[0] == "kernel-block", "actions": actions, "has_async": bool(async_blocks.get(block[1]))}
+    for block in blocks if block[0] in ("decorator", "kernel-block")
     for name, actions in decorator_calls(text, block)
   ]
 
