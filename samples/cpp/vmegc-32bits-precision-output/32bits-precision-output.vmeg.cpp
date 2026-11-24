@@ -12,6 +12,41 @@ ME_LIB_SETUP_SIMPLE_SUSPEND_HANDLER();
 meLibSetSharedUncached32(10);
 #define meCounter (meLibSharedMemory[1])
 
+volatile Buffer back[16] = { 0x012345, 0xFDCBAA, 0xFCBA99, 0x045678, 0x056789, 0x06789A, 0xF87655, 0xF76544, 0x09ABCD, 0xF54322, 0x0BCDEF, 0xF32110, 0xF210FF, 0x0EF012, 0x0F0123, 0xEFFDCC };
+volatile Buffer front[16] = { 0x000007, 0xFFFFF4, 0x000005, 0xFFFFEC, 0xFFFFF1, 0x000003, 0x000012, 0xFFFFF7, 0xFFFFFC, 0x000011, 0x00000B, 0xFFFFFA, 0x00000E, 0x000008, 0xFFFFFE, 0xFFFFED };
+volatile Buffer sharedRes[16] = { 0 };
+
+.kernel mac32Split direct {
+
+  Transfer in[2] = { { memory: front, count: 15 }, { memory: back, count: 15 } };
+  for i in 0..1 {
+
+    .load {
+
+      .transfer = in[i];
+      .scope = global;
+      .offsets {
+
+        top[i] = 0;
+      }
+    }
+  }
+  Staging s0;
+  .pe0 {
+
+    .top = { count: 15 };
+    .write = { count: 15, step: 2, cyc: auto };
+    s0 = mac(top0, top1);
+    .spad = s0 & 0xffff;
+  }
+  .pe1 {
+
+    .top = { count: 15 };
+    .write = { count: 15, step: 2, offset: 1, cyc: auto };
+    .spad = sat(mac(top0, top1), 16) >> 16;
+  }
+}
+
 void meLibOnProcess(void) {
 
 }
