@@ -230,12 +230,16 @@ def needed_externs(registry, path):
   return declarations
 
 
-def check_calls(registry):
+def check_calls(registry, warnings=None):
   called = {call["name"] for call in registry["calls"]}
+  found = []
   for name, definitions in registry["kernels"].items():
     if name not in called:
       definition = definitions[0]
-      raise ValueError(f"{definition['path']}: line {definition['line']}: kernel '{name}' is never called, add a function marked with @kernel {name} config | exec or a block @kernel {name} config | exec {{ ... }}")
+      found.append((definition["path"], definition["line"], f"kernel '{name}' is never called, add a function marked with @kernel {name} config | exec or a block @kernel {name} config | exec {{ ... }}"))
+  if warnings is not None:
+    warnings.extend(found)
+  return found
 
 
 def needed_prototypes(registry, path):

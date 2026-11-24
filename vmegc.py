@@ -181,6 +181,7 @@ def main(argv=None):
       parser.error(f"{path}: a .vmeg.h is not a source, the buffers are declared in .vmeg.c or .vmeg.cpp files")
 
   found = []
+  warnings = []
   for path in args.inputs:
     try:
       with open(path, encoding="utf-8", newline="") as f:
@@ -189,7 +190,9 @@ def main(argv=None):
       print(f"{path}: {e.strerror.lower()}", file=sys.stderr)
       return 1
     try:
-      text = expand_variants(remove_unroll_marks(unroll_loops(text)))
+      variant_warnings = []
+      text = expand_variants(remove_unroll_marks(unroll_loops(text)), warnings=variant_warnings)
+      warnings.extend((path, line, message) for line, message in variant_warnings)
       found.append((path, text, find_blocks(text)))
     except ValueError as e:
       print(f"{path}: {e}", file=sys.stderr)
@@ -199,7 +202,7 @@ def main(argv=None):
     registry = project_registry([(path, text) for path, text, _ in found])
     check_definitions(registry)
     check_uses(registry)
-    check_calls(registry)
+    check_calls(registry, warnings)
   except ValueError as e:
     print(e, file=sys.stderr)
     return 1
@@ -230,7 +233,6 @@ def main(argv=None):
     return 0
 
   results = []
-  warnings = []
   named = {}
   for path, text, blocks in found:
     try:

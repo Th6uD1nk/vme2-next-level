@@ -189,7 +189,7 @@ def mark_text(mark, names, order):
   return f'@emulate "{variant_called(mark[1][1:-1], order, names)}" '
 
 
-def definition_edit(text, items, definition, used, emulating=False):
+def definition_edit(text, items, definition, used, emulating=False, warnings=None):
   first, close, variables = definition["first"], definition["close"], definition["variables"]
   begin, end = items[first][2], items[close][3]
   if not variables:
@@ -206,7 +206,9 @@ def definition_edit(text, items, definition, used, emulating=False):
       copy = flatten(replaced(text, items, first, close, definition["removed"], names, (definition["name_at"], name))).strip()
       copies.append((mark_text(mark, names, definition["alias"][1]) if mark is not None else "") + copy)
   if not copies:
-    raise ValueError(f"line {line_of(text, begin)}: kernel '{definition['name']}' is never called, add a block @kernel {definition['name']} config | exec {{ .as {definition['alias'][0]}[...]; }}")
+    if warnings is not None:
+      warnings.append((line_of(text, begin), f"kernel '{definition['name']}' is never called, add a block @kernel {definition['name']} config | exec {{ .as {definition['alias'][0]}[...]; }}"))
+    return (begin, end, "\n" * text.count("\n", begin, end))
   return (begin, end, " ".join(copies) + "\n" * text.count("\n", begin, end))
 
 
@@ -302,14 +304,14 @@ def repeat_calls(text):
   return text
 
 
-def expand_variants(text, emulating=False):
+def expand_variants(text, emulating=False, warnings=None):
   text = repeat_calls(text)
   items = list(walk(text))
   definitions = kernel_definitions(text, items)
   if not definitions:
     return text
   edits, used = select_calls(text, items, definitions)
-  edits.extend(definition_edit(text, items, definition, used, emulating) for definition in definitions)
+  edits.extend(definition_edit(text, items, definition, used, emulating, warnings) for definition in definitions)
   for begin, end, new in sorted(edits, reverse=True):
     text = text[:begin] + new + text[end:]
   return text
