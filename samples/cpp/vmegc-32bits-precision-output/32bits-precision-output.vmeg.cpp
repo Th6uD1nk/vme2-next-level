@@ -35,20 +35,56 @@ volatile Buffer sharedRes[16] = { 0 };
   .pe0 {
 
     .top = { count: 15 };
-    .write = { count: 15, step: 2, cyc: auto };
+    .write = { count: 30, step: 2, cyc: auto };
     s0 = mac(top0, top1);
     .spad = s0 & 0xffff;
   }
   .pe1 {
 
     .top = { count: 15 };
-    .write = { count: 15, step: 2, offset: 1, cyc: auto };
+    .write = { count: 30, step: 2, offset: 1, cyc: auto };
     .spad = sat(mac(top0, top1), 16) >> 16;
   }
 }
+.kernel mac32Merge direct {
 
+  Transfer(Halves) tr = { memory: sharedRes, count: 0, gap: 31 };
+  .pe0 {
+
+    .base = { count: 31 };
+  }
+  .pe1 {
+
+    .base = { count: 31 };
+  }
+  .pe2 {
+
+    .write = { count: 31, cyc: auto };
+    .spad = base0 | base1;
+  }
+  .store {
+
+    .transfer = tr;
+    .scope = global;
+    .offsets {
+
+      .base2 = 0;
+    }
+  }
+}
 void meLibOnProcess(void) {
 
+  @emulate "mac32" {
+
+    @kernel mac32Split config | exec {
+    }
+    @kernel mac32Merge config | exec {
+    }
+  }
+  while (1) {
+
+    meCounter += 1;
+  }
 }
 
 int main() {
