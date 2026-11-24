@@ -1,4 +1,5 @@
 from functools import lru_cache
+import textwrap
 
 from vmeg.qformat import buffer_format
 from vmeg.blocks import decorator_calls, decorator_names
@@ -338,6 +339,32 @@ def kernel_sources(kernel, qualifier):
   return [(transfer["memory"], transfer["line"], transfer["kind"]) for transfer in kernel["loads"] + kernel["stores"] if transfer["scope"] == qualifier]
 
 
+TRIGGERS = ("vmeLibProcessAsync();", "vmeLibTrigger();", "vmeLibFinish();")
+
+
+def async_blocks_by_kernel(text, blocks):
+  found, owner = {}, None
+  for block in blocks:
+    if block[0] == "kernel-block":
+      owner = block[1]
+      found[owner] = []
+    elif block[0] == "async-block" and owner is not None:
+      body = textwrap.dedent(text[block[2] + 1:block[3] - 1]).strip()
+      found[owner].append(body.splitlines() if body else [])
+  return found
+
+
+def inject_async_blocks(lines, async_list):
+  slots = [i for i, line in enumerate(lines) if line in TRIGGERS]
+  if not async_list or not slots:
+    return lines
+  grouped = [[] for _ in slots]
+  for index, body in enumerate(async_list):
+    grouped[min(index, len(slots) - 1)].extend(body)
+  slot_map = dict(zip(slots, grouped))
+  return [item for i, line in enumerate(lines) for item in (["vmeLibProcessAsync();", *slot_map[i], "vmeLibFinishAsync();"] if i in slot_map and line == "vmeLibFinish();" else [line, *slot_map.get(i, [])])]
+
+
 def kernel_actions(name, actions, mode="direct", built=False, args="", memory=None):
   if "build" in actions:
     made = [f"{name}Context = {name}({args or 0});"] if memory is None else [f"{name}Build((void*){memory}{', ' + args if args else ''});"]
@@ -558,12 +585,19 @@ def check_params(text, blocks, assigned, registry):
 def call_edits(text, blocks, quoted, on_process_starts, registry, assigned, memories):
   edits = []
   started = set()
+  async_blocks = async_blocks_by_kernel(text, blocks)
   for block in blocks:
     if block[0] == "kernel-block":
       brace = block[3] + next(tokens(text[block[3]:]))[2] + 1
       indent = line_indent(text, block[1])
-      lines = ([] if build_only(text, block) else [ENABLE]) + [call for (name, actions), (_, pairs), (_, memory) in zip(decorator_calls(text, block), assigned[block[1]], memories[block[1]]) for call in kernel_lines(registry, name, actions, pairs, memory)]
-      edits.append((block[3], brace - block[3], indent + "{" + "".join(f"\n{indent}  {line}" for line in lines)))
+      calls = decorator_calls(text, block)
+      async_list = async_blocks.get(block[1], [])
+      if async_list and not any("exec" in actions for _, actions in calls):
+        line = text.count("\n", 0, block[1]) + 1
+        raise ValueError(f"line {line}: .async requires an exec action in @kernel")
+      body = [call for (name, actions), (_, pairs), (_, memory) in zip(calls, assigned[block[1]], memories[block[1]]) for call in kernel_lines(registry, name, actions, pairs, memory)]
+      lines = ([] if build_only(text, block) else [ENABLE]) + inject_async_blocks(body, async_list)
+      edits.append((block[3], brace - block[3], indent + "{" + "".join(f"\n{indent}  {line}" if line else "\n" for line in lines)))
       continue
     if block[0] != "decorator":
       continue
