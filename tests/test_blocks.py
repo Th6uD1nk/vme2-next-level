@@ -406,7 +406,8 @@ class KernelBlockTest(unittest.TestCase):
       "void f() {\n  @kernel k config | exec | clear {\n  }\n}\n"
     )
     out = render(direct, find_blocks(direct), "x.vmeg.c")
-    self.assertIn("vmeLibSetFlow(8);\n    meLibSync();\n    vmeLibStart();\n    k();", out)
+    clear_seq = "vmeLibSetFlow(2);\n    vmeLibSetFlow(8);\n    vmeLibSetFlow(3);\n    meLibSync();"
+    self.assertIn(f"{clear_seq}\n    vmeLibStart();\n    k();", out)
 
     extended = (
       ".kernel k extended {\n"
@@ -419,7 +420,7 @@ class KernelBlockTest(unittest.TestCase):
       "void f() {\n  @kernel k config | exec | clear {\n  }\n}\n"
     )
     out = render(extended, find_blocks(extended), "x.vmeg.c")
-    self.assertIn("vmeLibSetFlow(8);\n    meLibSync();\n    vmeLibStart();\n    k();", out)
+    self.assertIn(f"{clear_seq}\n    vmeLibStart();\n    k();", out)
     self.assertEqual(out.count("vmeLibSetFlow(8);"), 1)
 
     pipeline = (
@@ -437,7 +438,7 @@ class KernelBlockTest(unittest.TestCase):
       "void f() {\n  @kernel k config | exec | clear {\n  }\n}\n"
     )
     out = render(pipeline, find_blocks(pipeline), "x.vmeg.c")
-    self.assertIn("vmeLibSetFlow(8);\n    meLibSync();\n    k();", out)
+    self.assertIn(f"{clear_seq}\n    k();", out)
     self.assertEqual(out.count("vmeLibSetFlow(8);"), 1)
 
   def test_clear_is_rejected_on_memory_kernel(self):
