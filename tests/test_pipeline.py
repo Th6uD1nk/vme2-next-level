@@ -418,6 +418,36 @@ class PipelineCodegenTest(unittest.TestCase):
     bad_act = "volatile Buffer a[4];\n.kernel p pipeline { Transfer t = { memory: a, count: 3 }; .load { .transfer = t; .scope = global; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } }\n@kernel p config\nvoid r(void) { }\n"
     with self.assertRaisesRegex(ValueError, "must be called with config | exec"):
       render(bad_act, find_blocks(bad_act), "t.vmeg.c")
+
+  def test_async_block_distributes_across_extended_and_pipeline_stages(self):
+    ext = (
+      ".kernel k extended {\n"
+      "  Agu r = { count: 3 };\n  Agu w = { count: 3, cyc: auto };\n  Staging a, b;\n"
+      "  .pe0 { .top = r; a = top0; }\n  .pe4 { .write = w; b = a; .spad = b; }\n}\n"
+      "void f() {\n  @kernel k config | exec {\n    .async { s0(); }\n    .async { s1(); }\n    .async { s2(); }\n  }\n}\n"
+    )
+    out = render(ext, find_blocks(ext), "t.vmeg.c")
+    self.assertIn("void kStage0()", out)
+    self.assertIn("void kStage1()", out)
+    self.assertIn("vmeLibStart();\n    kStage0();\n    vmeLibProcessAsync();\n    s0();\n    _vmeLibStart();\n    kStage1();\n    vmeLibProcessAsync();\n    s1();\n    s2();\n    vmeLibFinishAsync();", out)
+
+    pipe = (
+      "volatile Buffer a[4], out[4];\n.kernel p pipeline {\n"
+      "  Transfer tin = { memory: a, count: 3 };\n  Transfer tout = { memory: out, count: 3 };\n"
+      "  .load { .transfer = tin; .scope = global; .offsets { .top0 = 0; } }\n"
+      "  .flow {\n    .count = 3;\n    .slot = ((top0 & 0xff) >> 1) + 1;\n"
+      + "".join("    .slot = slot + 1;\n" for _ in range(24))
+      + "  }\n  .store { .transfer = tout; .scope = global; }\n}\n"
+      "void f() {\n  @kernel p config | exec {\n    .async {}\n    .async { s1(); }\n    .async { s2(); }\n    .async { s3(); }\n  }\n}\n"
+    )
+    out = render(pipe, find_blocks(pipe), "t.vmeg.c")
+    for stage in ("pStage0", "pStage1", "pStage2", "pStage3"):
+      self.assertIn(f"void {stage}()", out)
+    expected = (
+      "vmeLibStart();\n    pStage0();\n    vmeLibProcessAsync();\n    _vmeLibStart();\n    pStage1();\n    vmeLibProcessAsync();\n    s1();\n    vmeLibFinishAsync();\n"
+      "    vmeLibStart();\n    pStage2();\n    vmeLibProcessAsync();\n    s2();\n    _vmeLibStart();\n    pStage3();\n    vmeLibProcessAsync();\n    s3();\n    vmeLibFinishAsync();"
+    )
+    self.assertIn(expected, out)
     tree = ("name", "top0")
     for _ in range(25):
       tree = ("bin", "+", tree, ("num", 1))
