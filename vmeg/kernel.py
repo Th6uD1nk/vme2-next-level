@@ -499,13 +499,14 @@ def check_spread(spread, transfer, declared_only=True):
 
 
 def shared_transfer_name(type_name, direction):
-  return f"vmeTransfer{direction.capitalize()}{'Words' if type_name == 'Words' else ''}"
+  return f"vmeTransfer{direction.capitalize()}{'' if type_name == 'basic' else type_name}"
 
 
 def shared_transfer_function(type_name, direction):
-  fields = ["transfer->count", "transfer->gap"] if type_name == "Words" else ["transfer->count"]
+  extended = TRANSFER_KINDS[type_name].extended
+  fields = ["transfer->count", "transfer->gap"] if extended else ["transfer->count"]
   lines = ["vme_dma(MEMORY, ADDR, useg_mem((u32)transfer->memory));", f"vme_dma(ITERATION, DIMS, {', '.join(fields)});"]
-  if type_name == "Words":
+  if extended:
     lines += ["vme_dma(ITERATION, STEP, transfer->step);", "vme_dma(GROUP, SIZE, transfer->groupSize);", "vme_dma(GROUP, STEPS, transfer->groupOuter, transfer->groupInner);"]
   lines += ["vme_dma(SPAD, OFFSET, spadOffset);", f"vme_dma(CTRL, VALUE, {TRANSFER_KINDS[type_name].control(direction)});"]
   return f"static inline void {shared_transfer_name(type_name, direction)}(const {TRANSFER_TYPES[type_name]}* transfer, u32 spadOffset) {{\n" + "".join(f"  {line}\n" for line in lines) + "}"
@@ -1438,11 +1439,12 @@ def build_kernel(text, block, compat):
   return name, options, lines, state
 
 
-TRANSFER_TYPES = {"basic": "VmegTransfer", "Words": "VmegTransferWords"}
+TRANSFER_TYPES = {"basic": "VmegTransfer", "Words": "VmegTransferWords", "Halves": "VmegTransferHalves"}
 
 TRANSFER_STRUCTS = {
   "basic": "typedef struct { volatile u32* memory; u32 count; } VmegTransfer;",
   "Words": "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;",
+  "Halves": "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
 }
 
 
@@ -1454,7 +1456,7 @@ def transfer_variable(name):
 def transfer_initializer(kind, transfer):
   group = transfer.get("group", {})
   fields = [transfer["memory"], transfer["count"]]
-  if kind == "Words":
+  if TRANSFER_KINDS[kind].extended:
     fields += [transfer.get("gap", 0), transfer.get("step", 0), group.get("size", 0), group.get("outer", 0), group.get("inner", 0)]
   return ", ".join(str(field) for field in fields)
 
@@ -1477,7 +1479,7 @@ def declare_transfers(text, block):
     if statement[0] != "transferdecl":
       continue
     if statement[3] not in TRANSFER_TYPES:
-      raise ValueError(f"line {statement[-1]}: Transfer({statement[3]}) is not generated yet (only Transfer and Transfer(Words))")
+      raise ValueError(f"line {statement[-1]}: Transfer({statement[3]}) is not generated yet (only Transfer, Transfer(Words) and Transfer(Halves))")
     keys = [f"{statement[1][0]}[{i}]" for i in range(state["arrays"][statement[1][0]]["size"])] if isinstance(statement[1], tuple) else [statement[1]]
     for key in keys:
       transfer = state["transfers"][key]

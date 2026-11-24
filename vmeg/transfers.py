@@ -122,11 +122,16 @@ class ExtendedTransfer(TransferKind):
 
 class NotGenerated:
   def ensure_generated(self, direction):
-    raise ValueError(f"this .{direction} is not generated yet (only Transfer and Transfer(Words))")
+    raise ValueError(f"this .{direction} is not generated yet (only Transfer, Transfer(Words) and Transfer(Halves))")
 
 
-class HalvesTransfer(NotGenerated, ExtendedTransfer):
-  pass
+class HalvesTransfer(ExtendedTransfer):
+  base = 0x52
+
+  def words(self, transfer):
+    if transfer.get("gap", 0) == 0:
+      return plus_one(transfer["count"])
+    return times(plus_one(transfer["count"]), plus_one(transfer["gap"]))
 
 
 class BytesTransfer(NotGenerated, ExtendedTransfer):
