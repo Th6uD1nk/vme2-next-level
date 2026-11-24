@@ -87,10 +87,33 @@ void meLibOnProcess(void) {
   }
 }
 
+void displayData(void) {
+
+  const u32* const out = (u32*)(0x40000000 | (u32)sharedRes);
+  pspDebugScreenSetXY(1, 2);
+  pspDebugScreenPrintf("VME Output Vectors:");
+  for (int row = 0; row < 4; ++row) {
+
+    const int i = row * 4;
+    pspDebugScreenSetXY(1, 3 + row);
+    pspDebugScreenPrintf("%08lx, %08lx, %08lx, %08lx", out[i], out[i + 1], out[i + 2], out[i + 3]);
+  }
+}
+
 int main() {
 
   meLibDefaultInit();
   pspDebugScreenInit();
+  SceCtrlData ctl;
+  do {
+
+    sceCtrlPeekBufferPositive(&ctl, 1);
+    pspDebugScreenSetXY(1, 0);
+    pspDebugScreenPrintf("ME Counter: 0x%08lx", meCounter);
+    displayData();
+    sceDisplayWaitVblank();
+  } while (!(ctl.Buttons & PSP_CTRL_HOME));
+  sceKernelDelayThread(100000);
   sceKernelExitGame();
   return 0;
 }
