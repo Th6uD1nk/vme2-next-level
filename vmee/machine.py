@@ -1,5 +1,5 @@
 from vmee.agu import run_length, stream_at, stream_offsets, write_offsets, write_routes
-from vmee.dmac import CLEAR_LOCAL_BUFFER, CONTEXT_TRANSFER_BITS, CONTEXT_TRANSFER_MASK, DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_REGISTER_COUNT, DMAC_SCRATCHPAD_OFFSET, ITERATE_TO_MEMORY, ITERATE_TO_SCRATCHPAD, ITERATION_STEP_BYTES, MEM_FROM_16, MEM_TO_16, PRELOAD_CONTEXT, RING_TO_MEMORY, RING_TO_SCRATCHPAD, TRIGGER
+from vmee.dmac import CLEAR_LOCAL_BUFFER, CONTEXT_TRANSFER_BITS, CONTEXT_TRANSFER_MASK, DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_REGISTER_COUNT, DMAC_SCRATCHPAD_OFFSET, ITERATE_TO_MEMORY, ITERATE_TO_SCRATCHPAD, ITERATION_STEP_BYTES, ITERATION_STEP_HALVES, MEM_FROM_16, MEM_TO_16, PRELOAD_CONTEXT, RING_TO_MEMORY, RING_TO_SCRATCHPAD, TRIGGER
 from vmee.fu import execute, fu_operands, opcode_entry
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, EDRAM_BYTES, PHYSICAL_MASK, SCRATCHPAD_BASE, STAGING_COUNT, STAGING_LAG, STAGING_WORDS, Scratchpad
 from vmee.registers import CONTEXT_WORDS, DATAPATH_BASE, FU_KINDS, REGISTER_COUNT, SWEN_REGISTER, decode_fu, fu_register, output_fu
@@ -219,20 +219,35 @@ class Emulator:
     addresses = self.iteration_addresses()
     self.put_memory(self.dmac[DMAC_MEMORY_ADDRESS], [self.scratchpad.read(address) for address in addresses], step)
 
+  def halves_layout(self):
+    dims, step = self.dmac[DMAC_COUNT], self.dmac[DMAC_ITERATION_STEP]
+    iters, inner = (dims >> 16) + 1, (dims & 0xffff) + 1
+    if step % ITERATION_STEP_HALVES:
+      raise ValueError(f"the 16-bit iteration step {step} is not modeled (modeled: a multiple of {ITERATION_STEP_HALVES} bytes)")
+    size, group_steps = self.dmac[DMAC_GROUP_SIZE] + 1, self.dmac[DMAC_GROUP_STEPS]
+    outer, inner_step = group_steps >> 16, group_steps & 0xffff
+    if size == 1 and (outer or inner_step):
+      raise ValueError(f"the group steps {outer}, {inner_step} with a group of one word are not modeled")
+    base, offset = self.dmac[DMAC_MEMORY_ADDRESS], self.dmac[DMAC_SCRATCHPAD_OFFSET]
+    if base & 1:
+      raise ValueError(f"memory address {base:#x} is not aligned on 2 bytes")
+    return [
+      ((base & PHYSICAL_MASK) + it * step + j * 2, offset + idx // size * outer + idx % size * inner_step if size > 1 else offset + idx)
+      for it in range(iters) for j in range(inner) for idx in (it * inner + j,)
+    ]
+
   def mem_to_16(self):
-    values = []
-    for word in self.get_memory(self.dmac[DMAC_MEMORY_ADDRESS], self.transfer_count()):
-      values += [word & 0xffff, word >> 16]
-    self.scratchpad.transfer(self.dmac[DMAC_SCRATCHPAD_OFFSET], values)
+    for byte_addr, spad in self.halves_layout():
+      word = self.get_memory(byte_addr & ~3, 1)[0]
+      half = (word >> ((byte_addr & 2) * 8)) & 0xffff
+      self.scratchpad.write(spad, (half | 0xff0000) if half & 0x8000 else half)
 
   def mem_from_16(self):
-    offset = self.dmac[DMAC_SCRATCHPAD_OFFSET]
-    words = []
-    for i in range(self.transfer_count()):
-      low = self.scratchpad.read(offset + 2 * i) & 0xffff
-      high = self.scratchpad.read(offset + 2 * i + 1) & 0xffff
-      words.append(low | high << 16)
-    self.put_memory(self.dmac[DMAC_MEMORY_ADDRESS], words)
+    for byte_addr, spad in self.halves_layout():
+      word_addr = byte_addr & ~3
+      shift = (byte_addr & 2) * 8
+      half = self.scratchpad.read(spad) & 0xffff
+      self.memory[word_addr] = (self.memory.get(word_addr, 0) & ~(0xffff << shift)) | (half << shift)
 
   def put_memory(self, address, words, step=4):
     first = self.memory_address(address)
