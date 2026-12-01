@@ -415,12 +415,33 @@ def kernel_arguments(registry, name, pairs):
   return ", ".join(given[parameter] for parameter in registry["kernels"][name][0]["params"] if parameter in given)
 
 
+def substitute_call_params(lines, pairs):
+  if not pairs:
+    return lines
+  given = dict(pairs)
+  result = []
+  for line in lines:
+    if line.startswith("__VMEG_WAIT__") or ("(" not in line and "=" not in line):
+      result.append(line)
+      continue
+    cut = line.index("=") + 1 if "=" in line and ("(" not in line or line.index("=") < line.index("(")) else line.index("(") + 1
+    head, tail = line[:cut], line[cut:]
+    parts, pos = [], 0
+    for kind, value, start, end in tokens(tail):
+      if kind == "ident" and value in given:
+        rep = given[value]
+        parts.append(tail[pos:start] + (f"({rep})" if len(list(tokens(rep))) > 1 else rep))
+        pos = end
+    result.append(head + "".join(parts) + tail[pos:])
+  return result
+
+
 def kernel_lines(registry, name, actions, pairs=(), memory=None, staged=False):
   args = kernel_arguments(registry, name, pairs)
   stages = registry["kernels"][name][0].get("stages", 1) if staged else 0
   if set(actions) <= {"build", "clear"}:
     return kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages)
-  return kernel_uploads(registry, name) + kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages) + kernel_downloads(registry, name)
+  return substitute_call_params(kernel_uploads(registry, name), pairs) + kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages) + substitute_call_params(kernel_downloads(registry, name), pairs)
 
 
 def kernel_uploads(registry, name):
