@@ -1,5 +1,5 @@
 from vmeg.expr import fold
-from vmeg.kernel import ROUTING_NAMES, base_name, check_arguments, constant, emit_statement, generate_agu, new_pass_state, new_state, place, register_delta, resolve_idle_routing, resolve_var, source_ref, swen_mask, unrolled
+from vmeg.kernel import ROUTING_NAMES, base_name, check_arguments, constant, emit_statement, generate_agu, new_pass_state, new_state, place, register_delta, resolve_idle_routing, resolve_var, source_ref, swen_mask, unrolled, warn
 from vmeg.operations import FUNCTIONS, OPERATIONS, OPERATORS
 from vmeg.parser import BUFFER_NAME, Parser, buffer_ref, parse_expr
 from vmeg.pattern import rebuild
@@ -287,12 +287,34 @@ def lower_flow_call(expr, ops, slot_refs, compat, lower):
     if OPERATIONS[ops[ref[1]]["kind"]]["k_round"]:
       ops[ref[1]]["round"] = True
     return ref
+  if name == "abs":
+    if len(args) != 1:
+      raise ValueError("abs takes 1 argument (value)")
+    if args[0][0] == "num":
+      return build_table_op("cst", {"c": ("num", abs(args[0][1]))}, ops, slot_refs, compat, lower, label="abs")
+    ref = lower_child_op(args[0], ops, slot_refs, compat, lower)
+    return build_table_op("sel_neg", {"f": ref, "x": ref, "a": ("num", 0x800000)}, ops, slot_refs, compat, lower, label="abs")
+  if name in ("min", "max"):
+    if len(args) != 2:
+      raise ValueError(f"{name} takes 2 arguments (a, b)")
+    a, b = args
+    if a[0] == "num" and b[0] == "num":
+      return build_table_op("cst", {"c": ("num", min(a[1], b[1]) if name == "min" else max(a[1], b[1]))}, ops, slot_refs, compat, lower, label=name)
+    if a[0] in ("num", "param") or b[0] in ("num", "param"):
+      x, c = (b, a) if a[0] in ("num", "param") else (a, b)
+      lo, hi = (("num", -0x800000), c) if name == "min" else (c, ("num", 0x7fffff))
+      return build_table_op("clamp", {"x": x, "low": lo, "high": hi}, ops, slot_refs, compat, lower, label=name)
+    ra, rb = lower_child_op(a, ops, slot_refs, compat, lower), lower_child_op(b, ops, slot_refs, compat, lower)
+    diff = build_table_op("sub", {"a": ra, "b": rb}, ops, slot_refs, compat, lower, label=name)
+    lo, hi = (("num", -0x800000), ("num", 0)) if name == "min" else (("num", 0), ("num", 0x7fffff))
+    clamped = build_table_op("clamp", {"x": diff, "low": lo, "high": hi}, ops, slot_refs, compat, lower, label=name)
+    return build_table_op("add", {"a": rb, "b": clamped}, ops, slot_refs, compat, lower, label=name)
   if name in FUNCTIONS:
     check_arguments(name, args)
     kind = FUNCTIONS[name]
     bound = {arg: val for (arg, _), val in zip(OPERATIONS[kind]["arguments"], args)}
     return build_table_op(kind, bound, ops, slot_refs, compat, lower, label=name)
-  raise ValueError(f"unknown operation '{name}' ({', '.join(['sat', 'round', *FUNCTIONS])})")
+  raise ValueError(f"unknown operation '{name}' ({', '.join(['sat', 'round', 'abs', 'min', 'max', *FUNCTIONS])})")
 
 
 def lower_flow_expr(expr, ops, slot_refs, compat):
@@ -659,9 +681,19 @@ def emit_pipeline_sequence(passes):
   return lines
 
 
+def warn_wide_shifts(flat, state):
+  for op in flat["operations"]:
+    if op["kind"] in ("mul", "mul_cst", "mul_vec", "mac"):
+      continue
+    amt = op.get("shift") if op.get("shift") is not None else op["numbers"].get("n", op["numbers"].get("c") if op["kind"] in ("shl_cst", "shl_cst_u", "shr_cst_u", "shr_cst") else None)
+    if isinstance(amt, int) and amt >= 24:
+      warn(state, op["line"], f"shift by {amt} on 24-bit VME value (bits above 23 are sign-extended or lost)")
+
+
 def compile_pipeline(state, env):
   flow = expand_flow(state, env)
   flat = flatten_flow(flow, state.get("compat"))
+  warn_wide_shifts(flat, state)
   sched = schedule_flow(flat)
   alloc = assign_flow_buffers(sched, state["loads"])
   built = [build_pipeline_pass(p, alloc["alloc"], alloc["load_offsets"], alloc["count"], state, state["flow"][-1]) for p in alloc["passes"]]
