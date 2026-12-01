@@ -102,7 +102,7 @@ def directive_break(out):
 def translate(text, blocks, path, registry=None, warnings=None, compat=None):
   quoted = path.replace("\\", "\\\\").replace('"', '\\"')
   toks = list(tokens(text))
-  registry = registry or project_registry([(path, text)])
+  registry = registry or project_registry([(path, text)], compat=compat)
   on_process = (on_process_edit(text, toks, quoted) or (None, None))[0]
   out = [f'#line 1 "{quoted}"\n']
   check_buffers(text, toks, blocks)
@@ -200,7 +200,7 @@ def main(argv=None):
       return 1
 
   try:
-    registry = project_registry([(path, text) for path, text, _ in found])
+    registry = project_registry([(path, text) for path, text, _ in found], compat=args.compat)
     check_definitions(registry)
     check_uses(registry)
     check_calls(registry, warnings)

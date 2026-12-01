@@ -269,9 +269,9 @@ def host_source(text, identifier, others=(), compat=None, uses=()):
 INCLUDES = '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include "hw-trace.h"\n#include "me-core-mapper.h"\n#include <me-core-mapper/vme-lib.h>\n#include <me-core-mapper/vme-fu-opcodes.h>\n'
 
 
-def host_main(text, identifier):
+def host_main(text, identifier, compat=None):
   emulation = chosen_emulation(text, identifier)
-  registry = project_registry([("", text)], set(emulation["kernels"]))
+  registry = project_registry([("", text)], set(emulation["kernels"]), compat=compat)
   steps = list(zip(emulation["steps"], emulation["pairs"], emulation["memories"], emulation["after"]))
   blocks = "".join(
     f"  if (all || step >= {index}) {{\n    hwTraceMuted() = step > {index};\n" + "".join(f"    {call}\n" for call in kernel_lines(registry, name, actions, pairs, memory) + written) + "  }\n"
@@ -294,4 +294,4 @@ def host_main(text, identifier):
 
 
 def host_program(text, identifier, others=(), compat=None, uses=()):
-  return INCLUDES + "\n" + host_source(text, identifier, others, compat, uses) + "\n" + host_main(text, identifier)
+  return INCLUDES + "\n" + host_source(text, identifier, others, compat, uses) + "\n" + host_main(text, identifier, compat)

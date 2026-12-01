@@ -1436,8 +1436,8 @@ def kernel_transfers(statements, macros=None, owner=None, extended=False, pipeli
   return state["loads"], state["stores"]
 
 
-def kernel_summary(statements, macros=None, owner=None, mode=None):
-  state = run_statements(statements, macros, owner, None, mode == "extended", mode == "pipeline")[1]
+def kernel_summary(statements, macros=None, owner=None, mode=None, compat=None):
+  state = run_statements(statements, macros, owner, compat, mode == "extended", mode == "pipeline")[1]
   stages = len(state["passes"]) if mode == "pipeline" else len([p for p in state["passes"] if pass_active(p)] or [state["passes"][0]]) if mode == "extended" else 1
   return state["loads"], state["stores"], stages
 

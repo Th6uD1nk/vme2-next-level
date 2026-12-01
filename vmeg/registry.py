@@ -62,7 +62,7 @@ def pointer_definitions(path, text):
   ]
 
 
-def kernel_definitions(path, text, wanted=None):
+def kernel_definitions(path, text, wanted=None, compat=None):
   found = []
   for block in find_blocks(text):
     if block[0] != "kernel":
@@ -73,7 +73,7 @@ def kernel_definitions(path, text, wanted=None):
     statements = kernel_statements(text, block, {})
     mode = kernel_mode(text, block)
     direct = mode in ("direct", "extended", "pipeline")
-    loads, stores, stages = kernel_summary(statements, known_macros(text, block[1]), name, mode) if mode else ([], [], 1)
+    loads, stores, stages = kernel_summary(statements, known_macros(text, block[1]), name, mode, compat) if mode else ([], [], 1)
     found.append({
       "name": name,
       "path": path,
@@ -107,7 +107,7 @@ def call_definitions(path, text):
   ]
 
 
-def project_registry(sources, wanted_kernels=None):
+def project_registry(sources, wanted_kernels=None, compat=None):
   arrays = {}
   kernels = {}
   calls = []
@@ -115,7 +115,7 @@ def project_registry(sources, wanted_kernels=None):
   for path, text in sources:
     try:
       array_list = array_definitions(path, text) + pointer_definitions(path, text)
-      kernel_list = kernel_definitions(path, text, wanted_kernels)
+      kernel_list = kernel_definitions(path, text, wanted_kernels, compat)
       calls += call_definitions(path, text)
       block_transfers += block_definitions(path, text)
     except ValueError as e:
