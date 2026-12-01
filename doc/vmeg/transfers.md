@@ -308,6 +308,15 @@ void run(int which) {
 - `source` is a local pointer of `run`. `.scope = local` says that `memory: source` is declared in the function that calls the kernel.
 - The call loads `b` when `which` is not 0, and `a` otherwise: the pointer is read when the call runs.
 
+With `.scope = spad` on `.load`, data written directly by the ME into the VME scratchpad (`VME_TOP_BUFFER_0..3` at `0x44020000` or `VME_BASE_BUFFER_0..3` at `0x44000000`) is declared directly as a kernel input without emitting any DMAC transfer (`.transfer` is optional, `.offsets` is required and reserves the used half-buffers in `pipeline` mode):
+
+```c
+.kernel k pipeline {
+  .load { .scope = spad; .offsets { .top0 = 0; .base0 = 1024; } }
+  .flow { .count = 15; .slot = top0 + base0; }
+}
+```
+
 ## 9.4 The offsets
 
 `.offsets` says in which buffers of the VME a `.load` or a `.store` copies, and from which word of each buffer.
