@@ -444,7 +444,7 @@ def transfer_function(name, transfer, direction):
   names = parameter_names(transfer_names(transfer))
   body = transfer_registers(transfer, "memory", names) + ["vme_dma(SPAD, OFFSET, spadOffset);", f"vme_dma(CTRL, VALUE, {transfer_control(transfer, direction)});"]
   parameters = "".join(f", u32 {parameter}" for parameter in names.values())
-  return f"static inline void {name}(volatile u32* memory, u32 spadOffset{parameters}) {{\n" + "".join(f"  {line}\n" for line in body) + "}"
+  return f"static inline void {name}(const volatile void* memory, u32 spadOffset{parameters}) {{\n" + "".join(f"  {line}\n" for line in body) + "}"
 
 
 def spread_declaration(statement, transfers, env, state=None):
@@ -1478,9 +1478,9 @@ def build_kernel(text, block, compat):
 TRANSFER_TYPES = {"basic": "VmegTransfer", "Words": "VmegTransferWords", "Halves": "VmegTransferHalves"}
 
 TRANSFER_STRUCTS = {
-  "basic": "typedef struct { volatile u32* memory; u32 count; } VmegTransfer;",
-  "Words": "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;",
-  "Halves": "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
+  "basic": "typedef struct { const volatile void* memory; u32 count; } VmegTransfer;",
+  "Words": "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;",
+  "Halves": "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
 }
 
 

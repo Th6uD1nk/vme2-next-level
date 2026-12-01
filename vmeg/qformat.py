@@ -18,6 +18,8 @@ def written_format(toks, i):
 def buffer_format(toks, i):
   if i + 1 >= len(toks) or toks[i + 1][:2] != ("punct", "("):
     return None, i + 1
+  if i + 3 < len(toks) and toks[i + 2][:2] == ("ident", "void") and toks[i + 3][:2] == ("punct", ")"):
+    return "void", i + 4
   written = written_format(toks, i)
   if written is None:
     raise ValueError("the format of a Buffer is written Qm.n, for example Buffer(Q8.8) or Buffer(\"Q8.8\")")

@@ -153,14 +153,17 @@ def check_buffers(text, toks, blocks):
     if depth > 0:
       raise ValueError(f"line {line}: {value} only declares a variable, it cannot be used in a parameter or a cast")
     after = i + 1
+    fmt = None
     if value == "Buffer":
       try:
-        _, after = buffer_format(toks, i)
+        fmt, after = buffer_format(toks, i)
       except ValueError as e:
         raise ValueError(f"line {line}: {e}") from None
     if value == "Buffer" and after < len(toks) and toks[after][:2] == ("punct", "*"):
       while after < len(toks) and (toks[after][:2] == ("punct", "*") or toks[after][0] == "ident" and toks[after][1] in DECLARATION_QUALIFIERS):
         after += 1
+    elif fmt == "void":
+      raise ValueError(f"line {line}: Buffer(void) can only be used as a pointer (volatile Buffer(void)* name)")
     if after >= len(toks) or toks[after][0] != "ident":
       raise ValueError(f"line {line}: {value} must be followed by a variable name (volatile {value} name[...])")
     found = False

@@ -57,7 +57,7 @@ class RenderTest(unittest.TestCase):
     out = render(text, find_blocks(text), "t.vmeg.c")
     self.assertTrue(out.startswith('#line 1 "t.vmeg.c"\nvolatile u32 __attribute__((aligned(64))) x[1];\n'))
     self.assertIn('#line 5 "t.vmeg.c"', out)
-    self.assertEqual(out.count("static inline void kTLoad(volatile u32* memory, u32 spadOffset) {"), 1)
+    self.assertEqual(out.count("static inline void kTLoad(const volatile void* memory, u32 spadOffset) {"), 1)
     self.assertLess(out.index("static inline void kTLoad"), out.index("void f(void) {"))
     self.assertTrue(out.endswith('void f(void) {\n  vmeLibEnable();\n  kTLoad(x, VME_TOP_BUFF0_WOFF);\n  meCoreDMACPrimWaitTransferFinish();\n  vmeLibStart();\n  k();\n  vmeLibFinish();\n  vmeLibDisable();\n#line 7 "t.vmeg.c"\n }\nint b;\n'))
 

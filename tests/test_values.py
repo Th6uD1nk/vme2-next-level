@@ -302,7 +302,7 @@ class FunctionOfATransferTest(unittest.TestCase):
   def test_the_prototype_takes_the_names_of_the_fields_and_the_call_gives_them(self):
     text = "volatile Buffer arr[64];\n.kernel k direct {\n  Transfer t = { memory: arr, count: HEADER_M + 1 };\n  .load { .transfer = t; .scope = global; .offsets { .top0 = 0; } }\n}\n@kernel k config | exec\nvoid f() { }\n"
     out = render(text, find_blocks(text), "t.vmeg.c")
-    self.assertIn("static inline void kTLoad(volatile u32* memory, u32 spadOffset, u32 headerM) {", out)
+    self.assertIn("static inline void kTLoad(const volatile void* memory, u32 spadOffset, u32 headerM) {", out)
     self.assertIn("vme_dma(ITERATION, DIMS, (headerM + 1));", out)
     self.assertIn("kTLoad(arr, VME_TOP_BUFF0_WOFF, HEADER_M);", out)
     self.assertNotIn("HEADER_M +", out)
@@ -315,8 +315,8 @@ class FunctionOfATransferTest(unittest.TestCase):
       "  @kernel k exec {\n    Transfer t = { memory: arr, count: 3 };\n    .store { .transfer = t; .scope = global; .offsets { .base1 = 8; } }\n  }\n}\n"
     )
     out = render(text, find_blocks(text), "t.vmeg.c")
-    self.assertIn("static inline void fTLoad(volatile u32* memory, u32 spadOffset, u32 n) {", out)
-    self.assertIn("static inline void f2TStore(volatile u32* memory, u32 spadOffset) {", out)
+    self.assertIn("static inline void fTLoad(const volatile void* memory, u32 spadOffset, u32 n) {", out)
+    self.assertIn("static inline void f2TStore(const volatile void* memory, u32 spadOffset) {", out)
     self.assertLess(out.index("static inline void f2TStore"), out.index("void f(int n) {"))
     self.assertLess(out.index("void f(int n) {"), out.index("fTLoad(arr, VME_TOP_BUFF0_WOFF, n);"))
     self.assertLess(out.index("fTLoad(arr, VME_TOP_BUFF0_WOFF, n);"), out.index("f2TStore(arr, VME_BASE_BUFF1_WOFF + 8);"))

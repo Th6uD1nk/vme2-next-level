@@ -59,7 +59,7 @@ class DeclareTest(unittest.TestCase):
     local_transfer = "volatile Buffer a[4];\n.kernel k direct {\n  Transfer in = { memory: a, count: 3 };\n  .load { .transfer = in; .scope = global; .offsets { .top0 = 0; } }\n  Agu t = { count: 3 };\n  .pe0 { .top = t; .spad = top0 + top0; }\n}\n@kernel k config | exec\nvoid f(void) {}\n"
     declared_transfer = "volatile Buffer a[4];\n@declare { Transfer in = { memory: a, count: 3 }; }\n.kernel k direct {\n  .load { .transfer = in; .scope = global; .offsets { .top0 = 0; } }\n  Agu t = { count: 3 };\n  .pe0 { .top = t; .spad = top0 + top0; }\n}\n@kernel k config | exec\nvoid f(void) {}\n"
     declared = code(declared_transfer)
-    self.assertIn("typedef struct { volatile u32* memory; u32 count; } VmegTransfer;", declared)
+    self.assertIn("typedef struct { const volatile void* memory; u32 count; } VmegTransfer;", declared)
     self.assertIn("VmegTransfer vmeVarIn = { a, 3 };", declared)
     self.assertIn("vmeTransferLoad(&vmeVarIn, VME_TOP_BUFF0_WOFF);", declared)
     self.assertIn("static inline void vmeTransferLoad(const VmegTransfer* transfer, u32 spadOffset) {", declared)
@@ -68,7 +68,7 @@ class DeclareTest(unittest.TestCase):
     self.assertIn("kInLoad(a, VME_TOP_BUFF0_WOFF);", code(local_transfer))
     words = "volatile Buffer a[4];\n@declare {\n  Int last = 3;\n  Transfer(Words) w = { memory: a, count: last, gap: 1, step: 4, group: { size: 3, outer: 16, inner: 1 } };\n  Transfer(Words) z = { memory: a, count: 3 };\n}\n"
     out = code(words)
-    self.assertIn("typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;", out)
+    self.assertIn("typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;", out)
     self.assertIn("VmegTransferWords vmeVarW = { a, 3, 1, 4, 3, 16, 1 };", out)
     self.assertIn("VmegTransferWords vmeVarZ = { a, 3, 0, 0, 0, 0, 0 };", out)
     self.assertNotIn("VmegTransfer;", out)
@@ -99,7 +99,7 @@ class DeclareTest(unittest.TestCase):
     self.assertIn("VmegTransferWords vmeVarW2 = { a, 7, 0, 4, 3, 8, 1 };", out)
     self.assertIn("vmeTransferLoad(&vmeVarSecond, VME_TOP_BUFF0_WOFF);", out)
     self.assertIn("vmeTransferLoadWords(&vmeVarW2, VME_TOP_BUFF1_WOFF);", out)
-    self.assertIn("static inline void kLocalLoad(volatile u32* memory, u32 spadOffset) {", out)
+    self.assertIn("static inline void kLocalLoad(const volatile void* memory, u32 spadOffset) {", out)
     self.assertIn("vme_dma(ITERATION, DIMS, 3, 0);", out)
     for declaration, message in (("Transfer x = { ...nope, memory: b };", "line 5: unknown Transfer variable 'nope'"), ("Transfer(Words) x = { ...in, memory: b };", "line 5: Transfer x is a Transfer(Words), its base 'in' is a Transfer")):
       with self.assertRaises(ValueError) as ctx:
@@ -108,7 +108,7 @@ class DeclareTest(unittest.TestCase):
     halves = "volatile Buffer a[16], b[16];\n@declare {\n  Transfer(Halves) h = { memory: a, count: 3, gap: 1, step: 4, group: { size: 1, outer: 4, inner: 1 } };\n}\n.kernel k direct {\n  .load { .transfer = h; .scope = global; .offsets { .top0 = 0; } }\n  .store { .transfer = { ...h, memory: b, count: 1 }; .scope = global; .offsets { .base0 = 0; } }\n  Agu t = { count: 7 };\n  .pe0 { .top = t; .spad = top0 + top0; }\n}\n@kernel k config | exec\nvoid f(void) {}\n"
     out = code(halves)
     for line in (
-      "typedef struct { volatile u32* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
+      "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
       "VmegTransferHalves vmeVarH = { a, 3, 1, 4, 1, 4, 1 };",
       "vme_dma(CTRL, VALUE, 0x52);",
       "vme_dma(CTRL, VALUE, 0x5a);",

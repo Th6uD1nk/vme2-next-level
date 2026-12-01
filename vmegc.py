@@ -32,7 +32,8 @@ def buffer_edits(text, toks):
     if kind != "ident" or value != "Buffer":
       continue
     if is_pointer(toks, i):
-      edits.append((start, toks[buffer_format(toks, i)[1] - 1][3] - start, "u32"))
+      fmt, after = buffer_format(toks, i)
+      edits.append((start, toks[after - 1][3] - start, "void" if fmt == "void" else "u32"))
       continue
     if buffer_format(toks, i)[0] is None:
       edits.append((start, len("Buffer"), BUFFER_TYPE))

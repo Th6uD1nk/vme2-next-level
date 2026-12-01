@@ -35,7 +35,7 @@ def dma(memory, count, destination):
 
 
 def function(name, count):
-  return f"static inline void {name}(volatile u32* memory, u32 spadOffset) {{\n" + "".join(f"  {line}\n" for line in dma("memory", count, "spadOffset")[:-1]) + "}"
+  return f"static inline void {name}(const volatile void* memory, u32 spadOffset) {{\n" + "".join(f"  {line}\n" for line in dma("memory", count, "spadOffset")[:-1]) + "}"
 
 
 class ReplayTest(unittest.TestCase):
