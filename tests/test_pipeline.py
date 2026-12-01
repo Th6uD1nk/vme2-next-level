@@ -480,6 +480,27 @@ class PipelineCodegenTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, "only supported on .load"):
       render(".kernel b pipeline { .load { .scope = spad; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } .store { .scope = spad; } }\n", find_blocks(".kernel b pipeline { .load { .scope = spad; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } .store { .scope = spad; } }\n"), "t.vmeg.c")
 
+  def test_pipeline_fat_sel_cst_zer_nonzero_top0(self):
+    import os, tempfile
+    from vmee.run import array_table, run_emulation
+    src = (
+      "volatile Buffer p0[4] = {100, 200, 300, 400}, p1[4] = {1000, 16384, 8999, 9000}, oA[4], oB[4], oC[4];\n"
+      ".kernel k pipeline {\n  Transfer i0 = { memory: p0, count: 3 }, i1 = { memory: p1, count: 3 };\n"
+      "  Transfer tA = { memory: oA, count: 3 }, tB = { memory: oB, count: 3 }, tC = { memory: oC, count: 3 };\n"
+      "  .load { .transfer = i0; .scope = global; .offsets { .top0 = 0; } }\n  .load { .transfer = i1; .scope = global; .offsets { .top1 = 0; } }\n"
+      "  .flow { .count = 3; Slot c = top1 + -9000; Slot a = (c & 0x800000) ? 0x500 : 0; Slot b = (top0 & 4) ? 0x500 : 0; Slot d = (top0 & 4) ? 0 : 0x500; }\n"
+      "  .store { .transfer = tA; .scope = global; .from = a; }\n  .store { .transfer = tB; .scope = global; .from = b; }\n  .store { .transfer = tC; .scope = global; .from = d; }\n}\n"
+      "void f(void) { @emulate \"t\" { @kernel k config | exec {} } }\n"
+    )
+    with tempfile.TemporaryDirectory() as d:
+      path = os.path.join(d, "t.trace")
+      e = run_emulation(src, "t", trace_path=path, compat="fat")
+      with open(path, encoding="utf-8") as f:
+        t = {n: a for n, (a, _) in array_table(f.read()).items()}
+      self.assertEqual([e.memory[t["oA"] + 4 * i] for i in range(4)], [0x500, 0, 0x500, 0])
+      self.assertEqual([e.memory[t["oB"] + 4 * i] for i in range(4)], [0x500, 0, 0x500, 0])
+      self.assertEqual([e.memory[t["oC"] + 4 * i] for i in range(4)], [0, 0x500, 0, 0x500])
+
 
 if __name__ == "__main__":
   unittest.main()
