@@ -265,9 +265,10 @@ volatile Buffer result[16];
 
 | Attribute | Value |
 |---|---|
-| `.transfer` | the `Transfer` that describes the copy |
-| `.scope` | `global` or `local`, the scope of the array or of the pointer ([8](arrays.md)). `local` when it is left out |
+| `.transfer` | the `Transfer` that describes the copy (optional for `.load` with `.scope = spad`) |
+| `.scope` | `global`, `local` or `spad` ([8](arrays.md)). `local` when it is left out; `spad` (on `.load` only) skips DMAC emission when data is written directly into scratchpad (`0x44000000`) while preserving `.offsets` reservations |
 | `.offsets` | the buffers and the place in each of them ([9.4](#94-the-offsets)) |
+| `.from` | in a `pipeline` `.store`, the named `Slot` to store (instead of the final `.slot`) |
 
 **Explanation of the code above:**
 
@@ -406,7 +407,7 @@ The messages start with `line N:`, left out here.
 | [9.3](#93-load-and-store) | `unknown Transfer variable 'zzz'` | `.transfer = zzz;` with a name that is not a `Transfer` |
 | [9.3](#93-load-and-store) | `unknown attribute '.foo' of .load (.transfer, .scope, .offsets)` | an attribute that does not exist |
 | [9.3](#93-load-and-store) | `.transfer is already written in this .load` | the same attribute written twice |
-| [9.3](#93-load-and-store) | `.scope must be local or global` | `.scope` with another value |
+| [9.3](#93-load-and-store) | `.scope must be local or global or spad` | `.scope` with another value |
 | [9.3](#93-load-and-store) | `this .load is not generated yet (only Transfer, Transfer(Words) and Transfer(Halves))` | a `.load` or a `.store` that uses a `Transfer(Bytes)` |
 | [9.4](#94-the-offsets) | `top0 is already set in this .load` | the same buffer twice in `.offsets` |
 | [9.4](#94-the-offsets) | `top[...]: buffer index must be a number from 0 to 3` | `top[i]` or `base[i]` with an index out of range |

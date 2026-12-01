@@ -86,9 +86,10 @@ A pipeline kernel schedules a dataflow graph inside a single `.flow { … }` blo
   .store { .transfer = dst; .scope = global; }
 }
 ```
-- `.flow` requires `.count = N` (`0` to `1023`, up to 1024 words) and at least one `.slot = expr;` statement (`slot` reads the previous `.slot`; `Slot` variables and `Slot` arrays hold named intermediates).
-- `vmegc` places the operations, sets the AGUs and routes the results across passes by itself.
-- `Agu`, `Staging`, `.pe0`..`.pe7`, `pe[i]`, `.regs`, `.params` and `icn` are not used in a `pipeline` kernel, and `.store` takes no `.offsets` (`vmegc` stores the final `.slot` result automatically).
+- `.flow` requires `.count = N` (`0` to `1023`, or a `.params` expression) and at least one `.slot = expr;` or named `Slot` assignment used by a `.store { .from = slotName; }` (`slot` reads the previous `.slot`; `Slot` variables and `Slot` arrays hold named intermediates).
+- `vmegc` places the operations, sets the AGUs and routes the results across passes by itself. `.params` scalars can be used in `.count`, in `Transfer` fields, and as constant operands in `.flow` expressions.
+- Built-in helpers `abs(x)`, `min(a, b)` and `max(a, b)` are available in `.flow`. Shifts `>= 24` on non-multiply 24-bit values emit a warning.
+- `Agu`, `Staging`, `.pe0`..`.pe7`, `pe[i]`, `.regs` and `icn` are not used in a `pipeline` kernel, and `.store` takes no `.offsets` (`vmegc` routes each `.store` from `.slot` or from the named `Slot` given in `.from`).
 
 ## 3.3 Body
 

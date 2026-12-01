@@ -152,7 +152,8 @@ void run(void) {
 **Rules:**
 
 - Every call does the `.load` of the kernel first and its `.store` last, whatever the actions are.
-- A call with `config` alone does the `.store` too: it copies what the buffers hold, the kernel has not run.
+- A call with `config` alone does the `.store` too on `direct`/`memory` kernels: it copies what the buffers hold, the kernel has not run.
+- On a single-pass `pipeline` kernel, `config` and `exec` can be called separately (`config` configures registers once without running `.load`/`.store`, and each `exec` runs `.load`, triggers the VME, and runs `.store`). Multi-pass `pipeline` kernels must be called with `config | exec`.
 - A call made of `build` alone does neither: it does not touch the VME.
 - A kernel that has a `.store` cannot be called with `async` alone ([10.2](#102-the-actions)).
 

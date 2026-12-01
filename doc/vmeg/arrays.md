@@ -83,7 +83,8 @@ volatile Buffer* stage = (volatile u32*)0x40000000;
 - The initializer is plain C: an array name, an element of a table, a cast of an address, or an expression. `vmegc` copies it.
 - A pointer has no `aligned` attribute: the alignment is the one of what it points to.
 - `static`, `extern` and `const` are written as for an array ([8.4](#84-arrays-in-several-files)). A pointer is global ([8.2](#82-global-arrays)) or local ([8.3](#83-local-arrays)), and a local pointer can be declared in a block of the function, before the call that uses it.
-- As for an array, `Buffer*` cannot be used in a parameter or in a cast ([8.6](#86-errors)): write `volatile u32*` there.
+- `Buffer(void)*` declares a generic `void*` buffer pointer (pointer only, not an array) so C++ callers can point to `u16*`, `s16*` or struct fields without casts; generated transfer functions accept `const volatile void*`.
+- As for an array, `Buffer*` cannot be used in a parameter or in a cast ([8.6](#86-errors)): write `volatile u32*` or `const volatile void*` there.
 
 ## 8.2 Global arrays
 
