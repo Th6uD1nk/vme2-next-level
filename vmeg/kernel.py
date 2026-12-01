@@ -842,7 +842,8 @@ def emit_statement(statement, env, lines, state):
     state["flow"] = statement
   elif kind in ("load", "store"):
     items = dict(statement[1])
-    if "transfer" not in items:
+    scope = items.get("scope", ("name", "local"))[1]
+    if scope != "spad" and "transfer" not in items:
       raise ValueError(f".{kind} needs a .transfer = name;")
     seen = set()
     targets = []
@@ -856,6 +857,28 @@ def emit_statement(statement, env, lines, state):
       seen.add((buffer, slot[1]))
       offset = full_value(value, env)
       targets.append((buffer, slot[1], offset))
+    if scope == "spad":
+      if kind != "load":
+        raise ValueError(".scope = spad is only supported on .load for now")
+      if not targets:
+        raise ValueError(".load with .scope = spad needs .offsets { ... }")
+      words, memory, extended = None, None, False
+      if "transfer" in items:
+        spread = items["transfer"] if items["transfer"][0] == "spread" else None
+        ref = resolve_var(spread[1] if spread else items["transfer"][1], env, state)
+        if ref not in state["transfers"]:
+          raise ValueError(f"unknown Transfer variable '{base_name(spread[1] if spread else items['transfer'][1])}'")
+        transfer = state["transfers"][ref]
+        if spread is not None:
+          spread = ("spread", ref, spread[2])
+          check_spread(spread, transfer)
+          transfer, _ = apply_spread(spread, transfer, env)
+        words, memory, extended = transfer["kind"].words(transfer), transfer.get("memory"), transfer["kind"].extended
+      links = [(f"{buf.upper()}_{slot}", words, offset_text(off), memory, extended) for buf, slot, off in targets]
+      record = {"function": None, "definition": None, "calls": [], "kind": kind, "scope": scope, "memory": memory, "line": statement[-1], "lines": [], "links": links, "auto_store": False, "from": None}
+      state[kind + "s"].append(record)
+      state["sequence"].append(record)
+      return
     auto_store = kind == "store" and state.get("pipeline") and not targets
     if auto_store:
       targets = [("base", 0, ("num", 0))]

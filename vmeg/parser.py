@@ -26,7 +26,7 @@ AGU_PARAMS = {
 
 TRANSFER_USE = ("transfer", "scope", "offsets")
 
-TRANSFER_SCOPES = ("local", "global")
+TRANSFER_SCOPES = ("local", "global", "spad")
 
 INT_SUFFIX = re.compile(r"(?:[uU](?:ll|LL|[lL])?|(?:ll|LL|[lL])[uU]?)$")
 
@@ -579,6 +579,8 @@ def parse_transfer_use(p):
     items.append((name, ("name", parse_declared_name(p) if name in ("transfer", "from") else p.ident())))
     if name == "scope" and value[1] not in TRANSFER_SCOPES:
       p.error(f".scope must be {' or '.join(TRANSFER_SCOPES)}", value)
+    if name == "scope" and value[1] == "spad" and direction != "load":
+      p.error(".scope = spad is only supported on .load for now", value)
     p.expect(";")
   return (direction, items)
 

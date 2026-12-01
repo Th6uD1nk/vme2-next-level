@@ -537,11 +537,11 @@ def definition_edits(text, blocks, quoted, registry, per_block):
     code = []
     for name, _ in decorator_calls(text, block):
       for record in registry["kernels"][name][0]["loads"] + registry["kernels"][name][0]["stores"]:
-        if record["function"] not in seen:
+        if record["function"] and record["function"] not in seen:
           seen.add(record["function"])
           code.append(record["definition"])
     for record in per_block.get(block[1], []):
-      if record["function"] not in seen:
+      if record["function"] and record["function"] not in seen:
         seen.add(record["function"])
         code.append(record["definition"])
     if code:

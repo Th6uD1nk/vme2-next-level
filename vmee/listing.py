@@ -89,7 +89,7 @@ def emulation_entry(text, blocks, id_, steps, first, last, local, pairs=None, me
     "last": last,
     "global": load_links(loads, "global"),
     "local": load_links(loads, "local"),
-    "definitions": list(dict.fromkeys(record["definition"] for record in loads + stores)),
+    "definitions": list(dict.fromkeys(record["definition"] for record in loads + stores if record["definition"])),
     "variables": sorted({variable for record in loads + stores for line in record["calls"] or [] for variable in re.findall(r"\bvmeVar\w+", line)}),
     "stores": {"global": load_links(stores, "global"), "local": load_links(stores, "local")},
     "declared": {"global": global_buffer_names(text), "local": local},
