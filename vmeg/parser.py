@@ -560,7 +560,7 @@ def parse_transfer_use(p):
     p.expect(".")
     start = p.peek()
     name = p.ident()
-    if name not in TRANSFER_USE:
+    if name not in TRANSFER_USE and not (p.pipeline and direction == "store" and name == "from"):
       p.error(f"unknown attribute '.{name}' of .{direction} ({', '.join('.' + n for n in TRANSFER_USE)})", start)
     if any(item[0] == name for item in items):
       p.error(f".{name} is already written in this .{direction}", start)
@@ -576,7 +576,7 @@ def parse_transfer_use(p):
       items.append((name, parse_transfer_spread(p)))
       p.expect(";")
       continue
-    items.append((name, ("name", parse_declared_name(p) if name == "transfer" else p.ident())))
+    items.append((name, ("name", parse_declared_name(p) if name in ("transfer", "from") else p.ident())))
     if name == "scope" and value[1] not in TRANSFER_SCOPES:
       p.error(f".scope must be {' or '.join(TRANSFER_SCOPES)}", value)
     p.expect(";")

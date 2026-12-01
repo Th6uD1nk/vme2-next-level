@@ -881,7 +881,8 @@ def emit_statement(statement, env, lines, state):
     function = shared_transfer_name(transfer["type"], kind) if shared else camel(state["owner"], ref, kind.capitalize()) if state["owner"] else None
     definition = shared_transfer_function(transfer["type"], kind) if shared else transfer_function(function, transfer, kind) if function else None
     calls = shared_transfer_calls(function, shared, targets, transfer["type"], assignments) if shared else transfer_calls(function, transfer, targets) if function else None
-    record = {"function": function, "definition": definition, "calls": calls, "kind": kind, "scope": items.get("scope", ("name", "local"))[1], "memory": transfer["memory"], "line": statement[-1], "lines": transfer_lines(transfer, targets, kind), "links": transfer_links(transfer, targets), "auto_store": auto_store}
+    src_slot = resolve_var(items["from"][1], env, state) if "from" in items else None
+    record = {"function": function, "definition": definition, "calls": calls, "kind": kind, "scope": items.get("scope", ("name", "local"))[1], "memory": transfer["memory"], "line": statement[-1], "lines": transfer_lines(transfer, targets, kind), "links": transfer_links(transfer, targets), "auto_store": auto_store, "from": src_slot}
     if auto_store:
       record["_retarget"] = (transfer, shared, assignments)
     state[kind + "s"].append(record)
@@ -1356,10 +1357,15 @@ def run_statements(statements, macros=None, owner=None, compat=None, extended=Fa
     emit(statement, env, lines, state)
   if pipeline and state["flow"] is not None:
     from vmeg.pipeline import compile_pipeline
-    lines, (out_bank, out_half) = compile_pipeline(state, env)
+    lines, _ = compile_pipeline(state, env)
+    out_buffers = state["output_buffers"]
     for store in state["stores"]:
       if store.get("auto_store"):
-        retarget_store(store, out_bank, out_half)
+        src_name = store.get("from")
+        if src_name not in out_buffers:
+          msg = ".store without .from needs a .slot assignment in .flow" if src_name is None else f"unknown Slot '{src_name}' in .store .from"
+          raise ValueError(f"line {store['line']}: {msg}")
+        retarget_store(store, *out_buffers[src_name])
     return lines, state
   resolve_write_routing(state["passes"][0])
   return lines, state
