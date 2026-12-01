@@ -416,7 +416,7 @@ class PipelineCodegenTest(unittest.TestCase):
     no_flow = ".kernel p pipeline { Int x = 1; }\n@kernel p config | exec\nvoid r(void) { }\n"
     with self.assertRaisesRegex(ValueError, "needs a .flow block"):
       render(no_flow, find_blocks(no_flow), "t.vmeg.c")
-    bad_act = "volatile Buffer a[4];\n.kernel p pipeline { Transfer t = { memory: a, count: 3 }; .load { .transfer = t; .scope = global; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } }\n@kernel p config\nvoid r(void) { }\n"
+    bad_act = "volatile Buffer a[4];\n.kernel p pipeline { Transfer t = { memory: a, count: 3 }; .load { .transfer = t; .scope = global; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } }\n@kernel p async\nvoid r(void) { }\n"
     with self.assertRaisesRegex(ValueError, "must be called with config | exec"):
       render(bad_act, find_blocks(bad_act), "t.vmeg.c")
 

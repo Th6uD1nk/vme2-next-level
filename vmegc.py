@@ -108,7 +108,7 @@ def translate(text, blocks, path, registry=None, warnings=None, compat=None):
   check_buffers(text, toks, blocks)
   found = []
   codes = []
-  staged_kernels = {call["name"] for call in registry["calls"] if call.get("has_async")}
+  staged_kernels = {call["name"] for call in registry["calls"] if call.get("has_async") or ("config" in call["actions"] and "exec" not in call["actions"])}
   for block in blocks:
     began = time.perf_counter()
     staged = block[0] == "kernel" and kernel_name(text, block) in staged_kernels

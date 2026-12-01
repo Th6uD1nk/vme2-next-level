@@ -235,7 +235,9 @@ def check_local_sources(text, blocks, registry, path, per_block):
       for record in per_block[block[1]]:
         if record["scope"] == "local" and record["memory"] not in declared:
           raise ValueError(f"line {record['line']}: '{record['memory']}' is not declared with Buffer in the function that contains the @kernel block at line {where} (local {record['kind']})")
-    for kernel in decorator_names(text, block):
+    for kernel, actions in decorator_calls(text, block):
+      if registry["kernels"][kernel][0]["mode"] == "pipeline" and "exec" not in actions:
+        continue
       where_text = f"the function marked with @kernel {kernel} at line {where}" if block[0] == "decorator" else f"the function that contains the @kernel {kernel} block at line {where}"
       functions.setdefault(kernel, []).append((declared, where_text))
   for kernel, callers in functions.items():
@@ -378,11 +380,11 @@ def staged_calls(name, stages, args):
   return lines
 
 
-def kernel_actions(name, actions, mode="direct", built=False, args="", memory=None, stages=0):
+def kernel_actions(name, actions, mode="direct", built=False, args="", memory=None, stages=0, staged=False):
   if "build" in actions:
     made = [f"{name}Context = {name}({args or 0});"] if memory is None else [f"{name}Build((void*){memory}{', ' + args if args else ''});"]
     rest = tuple(action for action in actions if action != "build")
-    return made + kernel_actions(name, rest, mode, True, args, memory, stages) if rest else made
+    return made + kernel_actions(name, rest, mode, True, args, memory, stages, staged) if rest else made
   clear = ["vmeLibSetFlow(2);", "vmeLibSetFlow(8);", "vmeLibSetFlow(3);", "meLibSync();"] if "clear" in actions else []
   actions = tuple(action for action in actions if action != "clear")
   if not actions:
@@ -392,15 +394,20 @@ def kernel_actions(name, actions, mode="direct", built=False, args="", memory=No
   else:
     load = [f"{name}({args});"]
   if mode == "pipeline":
-    if set(actions) != {"config", "exec"}:
-      raise ValueError(f"{name}: pipeline kernels must be called with config | exec")
-    return clear + (staged_calls(name, stages, args) if stages else load)
+    act = set(actions)
+    if act == {"config", "exec"}:
+      return clear + (staged_calls(name, stages, args) if staged else load)
+    if stages == 1 and act == {"config"}:
+      return clear + ["vmeLibSetFlow(VME_DEFAULT);", f"{name}Stage0({args});"]
+    if stages == 1 and act == {"exec"}:
+      return clear + ["vmeLibTrigger();", "meCoreDMACPrimWaitVMEFinish();"]
+    raise ValueError(f"{name}: pipeline kernels must be called with config | exec")
   if "async" in actions:
     if "config" not in actions:
       return clear + ["vmeLibTrigger();"]
     return clear + [ASYNC_START] + load + ["vmeLibProcessAsync();", ASYNC_END]
   if len(set(actions)) == 2:
-    if mode == "extended" and stages:
+    if mode == "extended" and staged:
       return clear + staged_calls(name, stages, args)
     finish = ["vmeLibProcessAsync();", "vmeLibFinishAsync();"] if mode == "extended" else ["vmeLibFinish();"]
     return clear + ["vmeLibStart();"] + load + finish
@@ -441,10 +448,11 @@ def substitute_call_params(lines, pairs):
 
 def kernel_lines(registry, name, actions, pairs=(), memory=None, staged=False):
   args = kernel_arguments(registry, name, pairs)
-  stages = registry["kernels"][name][0].get("stages", 1) if staged else 0
-  if set(actions) <= {"build", "clear"}:
-    return kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages)
-  return substitute_call_params(kernel_uploads(registry, name), pairs) + kernel_actions(name, actions, kernel_mode(registry, name), False, args, memory, stages) + substitute_call_params(kernel_downloads(registry, name), pairs)
+  mode = kernel_mode(registry, name)
+  stages = registry["kernels"][name][0].get("stages", 1)
+  if set(actions) <= {"build", "clear"} or (mode == "pipeline" and "exec" not in actions):
+    return kernel_actions(name, actions, mode, False, args, memory, stages, staged)
+  return substitute_call_params(kernel_uploads(registry, name), pairs) + kernel_actions(name, actions, mode, False, args, memory, stages, staged) + substitute_call_params(kernel_downloads(registry, name), pairs)
 
 
 def kernel_uploads(registry, name):
