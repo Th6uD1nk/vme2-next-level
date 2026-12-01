@@ -28,6 +28,8 @@ TRANSFER_USE = ("transfer", "scope", "offsets")
 
 TRANSFER_SCOPES = ("local", "global")
 
+INT_SUFFIX = re.compile(r"(?:[uU](?:ll|LL|[lL])?|(?:ll|LL|[lL])[uU]?)$")
+
 PE_NAME = re.compile(r"pe([0-9]+)$")
 
 BUFFER_NAME = re.compile(r"(top|base)([0-7])$")
@@ -83,8 +85,9 @@ class Parser:
     tok = self.peek()
     if tok is None or tok[0] != "num":
       self.error("expected a number")
+    raw = INT_SUFFIX.sub("", tok[1])
     try:
-      value = int(tok[1], 0)
+      value = int(raw, 0)
     except ValueError:
       self.error(f"invalid number '{tok[1]}'")
     self.i += 1
@@ -141,6 +144,8 @@ def parse_primary(p):
     expr = parse_expr(p)
     p.expect(")")
     return expr
+  if p.accept("+"):
+    return parse_primary(p)
   if p.accept("-"):
     return ("neg", parse_primary(p))
   if p.accept("~"):
