@@ -97,6 +97,10 @@ class KnownMacrosTest(unittest.TestCase):
   def test_a_cycle_gives_no_number(self):
     self.assertEqual(known("#define A B\n#define B A\n#define C 1\nint use;\n"), {"C": 1})
 
+  def test_integer_suffixes_and_unary_plus(self):
+    text = "#define A 32u\n#define B (A - 1UL)\n#define C (+4 + 0x10ull)\n#define BAD 16uu\nint use;\n"
+    self.assertEqual(known(text), {"A": 32, "B": 31, "C": 20})
+
 
 if __name__ == "__main__":
   unittest.main()

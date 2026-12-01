@@ -454,6 +454,32 @@ class PipelineCodegenTest(unittest.TestCase):
       tree = ("bin", "+", tree, ("num", 1))
     self.assertEqual(choose_opcode(tree, "minimal")[0], "add_cst")
 
+  def test_pipeline_task39_features(self):
+    src = (
+      "volatile Buffer o1[8];\n.kernel p pipeline {\n  .params { int n; int off; }\n"
+      "  Transfer t1 = { memory: o1, count: n - 1 };\n  Transfer(Halves) t2 = { memory: dst, count: n - 1, step: 6 };\n"
+      "  Slot s1, s2;\n  .load { .scope = spad; .offsets { .top0 = 0; .base0 = 1024; } }\n"
+      "  .flow { .count = n - 1; s1 = abs(top0 + off); s2 = max(base0, 0); }\n"
+      "  .store { .transfer = t1; .scope = global; .from = s1; }\n  .store { .transfer = t2; .from = s2; }\n}\n"
+      "void run(int cnt, int k, short* y) {\n  @kernel p config { .params = { n: cnt, off: k }; }\n"
+      "  volatile Buffer(void)* dst = y;\n  @kernel p exec { .params = { n: cnt, off: k }; }\n}\n"
+    )
+    out = render(src, find_blocks(src), "t.vmeg.c")
+    for snippet in ("void pStage0(int n, int off)", "fu_code(OP_SEL_NEG)", "fu_code(OP_CLP)", "agu_base(MODE), VME_DEF_MODE, 0x400", "pStage0(cnt, k);", "pT1Store(o1, VME_BASE_BUFF0_WOFF, cnt);", "pT2Store(dst, VME_BASE_BUFF1_WOFF, cnt);"):
+      self.assertIn(snippet, out)
+    from vmegc import translate
+    warnings = []
+    warn_src = (
+      "volatile Buffer a[4], b[4], o[4];\n.kernel w pipeline {\n"
+      "  Transfer ta = { memory: a, count: 3 }; Transfer tb = { memory: b, count: 3 }; Transfer to = { memory: o, count: 3 }; Slot m;\n"
+      "  .load { .transfer = ta; .scope = global; .offsets { .top0 = 0; } }\n  .load { .transfer = tb; .scope = global; .offsets { .top1 = 0; } }\n"
+      "  .flow { .count = 3; m = (top0 * top1) >> 24; .slot = min(m, top0) + (top0 >> 31); }\n  .store { .transfer = to; .scope = global; }\n}\n@kernel w config | exec\nvoid f(void) {}\n"
+    )
+    translate(warn_src, find_blocks(warn_src), "t.vmeg.c", warnings=warnings)
+    self.assertEqual([w[2] for w in warnings], ["shift by 31 on 24-bit VME value (bits above 23 are sign-extended or lost)"])
+    with self.assertRaisesRegex(ValueError, "only supported on .load"):
+      render(".kernel b pipeline { .load { .scope = spad; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } .store { .scope = spad; } }\n", find_blocks(".kernel b pipeline { .load { .scope = spad; .offsets { .top0 = 0; } } .flow { .count = 3; .slot = top0 + 1; } .store { .scope = spad; } }\n"), "t.vmeg.c")
+
 
 if __name__ == "__main__":
   unittest.main()

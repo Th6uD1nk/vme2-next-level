@@ -244,6 +244,12 @@ class RenderTest(unittest.TestCase):
     t = "u32 __attribute__((aligned(64)))"
     self.assertEqual(out, f'#line 1 "t.vmeg.c"\nvolatile {t} a[4];\nvolatile u32* p = a;\nvolatile u32* const c = a, *d;\nvolatile u32* q;\nvoid f(void) {{ volatile u32* local = a; }}\n')
 
+  def test_buffer_void_pointer(self):
+    out = render("void f(short* s) { volatile Buffer(void)* p = s; }\n", [], "t.vmeg.c")
+    self.assertIn("volatile void* p = s;", out)
+    with self.assertRaisesRegex(ValueError, "only be used as a pointer"):
+      render("volatile Buffer(void) a[4];\n", [], "t.vmeg.c")
+
   def test_a_pointer_to_a_buffer_is_not_an_array_of_the_project(self):
     text = "volatile Buffer a[4], b[2];\nvolatile Buffer* const p = a;\nvolatile Buffer(Q4.20)* q;\n"
     self.assertEqual([definition["name"] for definition in array_definitions("t.vmeg.c", text)], ["a", "b"])
