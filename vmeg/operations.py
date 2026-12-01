@@ -676,16 +676,6 @@ FAT_FALLBACKS = {
     "opcode": 0x028,
     "code": "fu_code(0x028)",
   },
-  "sel_cst_zer": {
-    "opcode": 0x06c,
-    "code": "fu_code(OP_SEL_CST_OFB)",
-    "operands": ("front",),
-  },
-  "sel_cst_zer_inv": {
-    "opcode": 0x068,
-    "code": "fu_code(OP_SEL_CST)",
-    "operands": ("front",),
-  },
 }
 
 

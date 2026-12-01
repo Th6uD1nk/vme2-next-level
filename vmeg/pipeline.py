@@ -2,7 +2,7 @@ from vmeg.expr import fold
 from vmeg.kernel import ROUTING_NAMES, base_name, check_arguments, constant, emit_statement, generate_agu, new_pass_state, new_state, place, register_delta, resolve_idle_routing, resolve_var, source_ref, swen_mask, unrolled, warn
 from vmeg.operations import FUNCTIONS, OPERATIONS, OPERATORS
 from vmeg.parser import BUFFER_NAME, Parser, buffer_ref, parse_expr
-from vmeg.pattern import rebuild
+from vmeg.pattern import ZERO, rebuild
 from vmeg.scanner import tokens
 from vmeg.selector import OPERATION_NODES, choose_opcode
 
@@ -330,6 +330,14 @@ def lower_flow_expr(expr, ops, slot_refs, compat):
       return shifted
     if expr[1] not in OPERATORS:
       raise ValueError(f"unsupported operator '{expr[1]}' ({', '.join(OPERATORS)})")
+  if compat == "fat" and kind == "cond" and expr[1][0] == "bin" and expr[1][1] == "&" and expr[1][3][0] in ("num", "param"):
+    arm_t, arm_f = expr[2], expr[3]
+    if (arm_t == ZERO and arm_f[0] in ("num", "param")) or (arm_f == ZERO and arm_t[0] in ("num", "param")):
+      f_ref = lower_child_op(expr[1][2], ops, slot_refs, compat, lower_flow_expr)
+      zero = emit_pipeline_op(ops, {"kind": "cst", "source": None, "numbers": {"c": 0}, "sat": None})
+      sel = "sel_cst_ofb" if arm_t == ZERO else "sel_cst"
+      cst = arm_f if arm_t == ZERO else arm_t
+      return build_table_op(sel, {"f": f_ref, "x": zero, "a": expr[1][3], "b": cst}, ops, slot_refs, compat, lower_flow_expr)
   found = choose_opcode(expr, compat)
   if found is None and kind == "neg":
     return lower_flow_expr(("bin", "-", ("num", 0), expr[1]), ops, slot_refs, compat)
