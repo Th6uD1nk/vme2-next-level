@@ -136,9 +136,15 @@ def expand_flow(state, env):
       queue[:0] = unrolled(stmt, ctx["env"])
       continue
     apply_flow_statement(stmt, ctx, state)
-  if ctx["count"] is None or ctx["cursor"] is None:
+  named = [s["from"] for s in state.get("stores", ()) if s.get("auto_store") and s.get("from") is not None]
+  if ctx["count"] is None or (ctx["cursor"] is None and not named):
     raise ValueError(f"line {state['flow'][-1]}: .flow needs .count and at least one .slot assignment")
-  return {"count": ctx["count"], "steps": ctx["steps"], "inputs": sorted(ctx["inputs"]), "output": ctx["cursor"][1]}
+  outputs = {} if ctx["cursor"] is None else {None: ctx["cursor"][1]}
+  for name in named:
+    if state["slots"].get(name) is None:
+      raise ValueError(f"line {state['flow'][-1]}: unknown Slot '{name}' in .store .from")
+    outputs[name] = state["slots"][name][1]
+  return {"count": ctx["count"], "steps": ctx["steps"], "inputs": sorted(ctx["inputs"]), "output": outputs.get(None), "outputs": outputs}
 
 
 def emit_pipeline_op(ops, operation):
@@ -322,7 +328,9 @@ def flatten_flow(flow, compat=None):
     if step["target"] is not None:
       ops[ref[1]].setdefault("target", step["target"])
     slot_refs[step["id"]] = ref
-  return {"count": flow["count"], "inputs": flow["inputs"], "operations": ops, "output": slot_refs[flow["output"]][1], "slot_outputs": slot_refs}
+  out_src = flow.get("outputs") or {None: flow["output"]}
+  outputs = {k: slot_refs[v][1] for k, v in out_src.items() if v is not None}
+  return {"count": flow["count"], "inputs": flow["inputs"], "operations": ops, "output": outputs.get(None), "outputs": outputs, "slot_outputs": slot_refs}
 
 
 def op_refs(op):
@@ -383,7 +391,7 @@ def try_place_with_delays(op, pes, in_pass, next_id):
 
 
 def live_exports(pes, out_id, pending, ops_map):
-  needed = {out_id}
+  needed = {out_id} if isinstance(out_id, int) else set(out_id)
   for pid in pending:
     needed.update(ref[1] for _, ref in op_refs(ops_map[pid]) if isinstance(ref, tuple))
   return {op["id"] for pe in pes for op in (pe["primary"], pe["secondary"]) if op is not None and op["id"] in needed}
@@ -447,6 +455,8 @@ def finalize_flow_pass(pes, out_id, pending, ops_map, pass_id):
 def schedule_flow(flow):
   ops_map = {op["id"]: op for op in flow["operations"]}
   pending = [op["id"] for op in flow["operations"]]
+  outputs = flow.get("outputs") or {None: flow["output"]}
+  out_ids = {oid for oid in outputs.values() if oid is not None}
   pass_of, passes, next_id = {}, [], [len(flow["operations"])]
   while pending:
     pes, in_pass, next_pending = [], {}, []
@@ -455,13 +465,13 @@ def schedule_flow(flow):
       deps = [ref[1] for _, ref in op_refs(op) if isinstance(ref, tuple)]
       if not (all(d in pass_of or d in in_pass for d in deps) and try_place_with_delays(op, pes, in_pass, next_id)):
         next_pending.append(pid)
-    rec = finalize_flow_pass(pes, flow["output"], next_pending, ops_map, len(passes))
+    rec = finalize_flow_pass(pes, out_ids, next_pending, ops_map, len(passes))
     for op in rec["operations"]:
       if op["id"] in ops_map:
         pass_of[op["id"]] = rec["pass_id"]
     passes.append(rec)
     pending = next_pending
-  return {"count": flow["count"], "inputs": flow["inputs"], "output": flow["output"], "passes": passes}
+  return {"count": flow["count"], "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes}
 
 
 def load_reservations(loads):
@@ -488,7 +498,8 @@ def load_reservations(loads):
 
 
 def export_lifetimes(passes, out_id):
-  consumers, last_use, base_reads = {}, {out_id: len(passes) - 1}, []
+  out_ids = {out_id} if isinstance(out_id, int) else set(out_id)
+  consumers, last_use, base_reads = {}, {oid: len(passes) - 1 for oid in out_ids}, []
   for p, rec in enumerate(passes):
     base_reads.append({int(r.split("_")[1]) for r in rec["inputs"] if r.startswith("BASE_")})
     for imp in rec["imports"]:
@@ -507,7 +518,9 @@ def slot_free(bank, half, op_id, p, used_banks, busy, consumers, base_reads, pas
 
 
 def assign_flow_buffers(schedule, loads=None):
-  count, passes, out_id = schedule["count"], schedule["passes"], schedule["output"]
+  count, passes = schedule["count"], schedule["passes"]
+  outputs = schedule.get("outputs") or {None: schedule["output"]}
+  out_ids = {oid for oid in outputs.values() if oid is not None}
   if isinstance(count, int) and not 0 <= count <= 1023:
     raise ValueError("pipeline flow count must be 0 to 1023 (max 1024 words)")
   load_offsets, reserved = load_reservations(loads)
@@ -515,7 +528,7 @@ def assign_flow_buffers(schedule, loads=None):
     off, _ = load_offsets.get(name, (0, 0))
     if isinstance(off, int) and (off < 0 or off >= 2048 or (isinstance(count, int) and (off & 1023) + count + 1 > 1024)):
       raise ValueError(f"{name.lower()}: .load offset {off} and flow count {count} exceed a 1024-word half")
-  consumers, last_use, base_reads = export_lifetimes(passes, out_id)
+  consumers, last_use, base_reads = export_lifetimes(passes, out_ids)
   busy, alloc, out_passes = {slot: len(passes) for slot in reserved}, {}, []
   for p, rec in enumerate(passes):
     pref, used_banks, exports_alloc = p & 1, set(), {}
@@ -533,7 +546,8 @@ def assign_flow_buffers(schedule, loads=None):
       busy[chosen] = last_use.get(op_id, p)
       exports_alloc[pe] = {"op": op_id, "bank": chosen[0], "half": chosen[1]}
     out_passes.append(dict(rec, exports_alloc=exports_alloc, extended_write=any(info["bank"] != pe for pe, info in exports_alloc.items())))
-  return {"count": count, "inputs": schedule["inputs"], "output": out_id, "output_buffer": alloc[out_id], "alloc": alloc, "load_offsets": load_offsets, "passes": out_passes}
+  out_buffers = {k: alloc[oid] for k, oid in outputs.items() if oid is not None}
+  return {"count": count, "inputs": schedule["inputs"], "output": schedule["output"], "output_buffer": out_buffers.get(None), "output_buffers": out_buffers, "alloc": alloc, "load_offsets": load_offsets, "passes": out_passes}
 
 
 def emit_pipeline_read_agu(slot, bank, off, half, count, ps, line):
@@ -653,4 +667,5 @@ def compile_pipeline(state, env):
   built = [build_pipeline_pass(p, alloc["alloc"], alloc["load_offsets"], alloc["count"], state, state["flow"][-1]) for p in alloc["passes"]]
   state["passes"] = built
   state["stage_lines"] = [built[0]["lines"]] + [register_delta(built[i - 1], built[i]) for i in range(1, len(built))]
+  state["output_buffers"] = alloc["output_buffers"]
   return emit_pipeline_sequence(built), alloc["output_buffer"]
