@@ -51,7 +51,7 @@ def check_flow_var(name, state, line):
 
 def resolve_flow_expr(expr, slots, cursor, inputs, state, line):
   kind = expr[0]
-  if kind == "num":
+  if kind in ("num", "param"):
     return expr
   if kind in ("name", "index"):
     name = expr[1]
@@ -59,6 +59,8 @@ def resolve_flow_expr(expr, slots, cursor, inputs, state, line):
       if cursor is None:
         raise ValueError(f"line {line}: 'slot' is read before any .slot assignment")
       return cursor
+    if kind == "name" and name in param_names(state):
+      return ("param", name)
     check_flow_var(name, state, line)
     ref = source_ref(expr, slots, 3, "Slot")
     if isinstance(ref, tuple):
@@ -152,15 +154,17 @@ def flow_operand(expr, ops, slot_refs, compat, lower):
     return slot_refs[expr[1]]
   if kind == "name":
     return buffer_ref(expr, 3)
-  if kind == "num":
-    return emit_pipeline_op(ops, {"kind": "cst", "source": None, "numbers": {"c": expr[1]}, "sat": None})
+  if kind in ("num", "param"):
+    val = expr if kind == "param" else expr[1]
+    return emit_pipeline_op(ops, {"kind": "cst", "source": None, "numbers": {"c": val}, "sat": None})
   return lower(expr, ops, slot_refs, compat)
 
 
 def build_table_op(kind, bound, ops, slot_refs, compat, lower, label=None):
   spec = OPERATIONS[kind]
   args = [bound[name] for name, _ in spec["arguments"]]
-  numbers = {arg: constant(val, f"{label or kind} {arg}") for (arg, role), val in zip(spec["arguments"], args) if role == "number"}
+  shift_arg = spec.get("shift")
+  numbers = {arg: (val if val[0] == "param" and arg != shift_arg else constant(val, f"{label or kind} {arg}")) for (arg, role), val in zip(spec["arguments"], args) if role == "number"}
   given = [val for (_, role), val in zip(spec["arguments"], args) if role != "number"]
   if len(spec["operands"]) == 2:
     operands = {slot: flow_operand(val, ops, slot_refs, compat, lower) for slot, val in zip(spec["operands"], given)}
@@ -287,7 +291,7 @@ def lower_flow_call(expr, ops, slot_refs, compat, lower):
 
 def lower_flow_expr(expr, ops, slot_refs, compat):
   kind = expr[0]
-  if kind in ("op_ref", "pipe_ref", "name", "num"):
+  if kind in ("op_ref", "pipe_ref", "name", "num", "param"):
     ref = flow_operand(expr, ops, slot_refs, compat, lower_flow_expr)
     return emit_pipeline_op(ops, {"kind": "pass", "source": ref, "numbers": {}, "sat": None}) if kind == "name" else ref
   if kind == "call":

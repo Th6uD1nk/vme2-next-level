@@ -52,7 +52,7 @@ def bind_all(patterns, exprs, constants, found):
 
 
 def bind_name(name, expr, constants, found):
-  if (expr[0] == "num") != (name in constants):
+  if (expr[0] in ("num", "param")) != (name in constants):
     return None
   if name in found:
     return found if found[name] == expr else None

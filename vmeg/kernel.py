@@ -717,9 +717,12 @@ def place(state, lines, pe, operations, line, pass_state=None):
             warn(state, line, f"the opcode 0x{encoding['opcode']:03x} of .remap {unit.lower()} has no register for '{argument}', its value is written as it is in the register {register}")
     for register, argument in registers.items():
       value = operation["numbers"].get(argument, 0)
+      if isinstance(value, tuple) and value[0] == "param":
+        lines.append(f"vme_pe{pe}(fu_reg({unit}, {register}), (u32)({value[1]}));")
+        continue
       if not -0x800000 <= value <= 0xffffff:
         warn(state, line, f"the number {hex(value)} of '{argument}' does not fit in 24 bits, it is written as it is in the register {register}")
-      lines.append(f"vme_pe{pe}(fu_reg({unit}, {register}), {to_c(('num', operation['numbers'].get(argument, 0)))});")
+      lines.append(f"vme_pe{pe}(fu_reg({unit}, {register}), {to_c(('num', value))});")
   return number, depth
 
 
