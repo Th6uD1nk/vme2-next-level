@@ -915,7 +915,7 @@ def parse_statement(p):
         p.error(".flow is only allowed in a pipeline kernel", following)
       p.i += 2
       return parse_flow(p) + (line,)
-    if following is not None and following[0] == "ident" and p.pipeline and (PE_NAME.match(following[1]) or following[1] in ("regs", "params", "pe")):
+    if following is not None and following[0] == "ident" and p.pipeline and (PE_NAME.match(following[1]) or following[1] in ("regs", "pe")):
       p.error(f".{following[1]} is not allowed in a pipeline kernel", following)
     if following is not None and following[0] == "ident" and PE_NAME.match(following[1]):
       p.i += 1

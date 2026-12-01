@@ -79,6 +79,23 @@ def flow_step(target, expr, ctx, state, line):
   return ref
 
 
+def param_names(state):
+  return {name for _, name in (state.get("params") or ())}
+
+
+def expr_uses_only(expr, allowed):
+  kind = expr[0]
+  if kind == "num":
+    return True
+  if kind == "name":
+    return expr[1] in allowed
+  if kind in ("neg", "not"):
+    return expr_uses_only(expr[1], allowed)
+  if kind in ("bin", "cond"):
+    return all(expr_uses_only(c, allowed) for c in (expr[2:4] if kind == "bin" else expr[1:4]))
+  return False
+
+
 def apply_flow_statement(stmt, ctx, state):
   kind, line = stmt[0], stmt[-1]
   if kind in ("int", "elemset", "slotdecl"):
@@ -87,9 +104,14 @@ def apply_flow_statement(stmt, ctx, state):
     if ctx["count"] is not None:
       raise ValueError(f"line {line}: duplicate .count in .flow")
     val = fold(stmt[1], ctx["env"])
-    if val[0] != "num" or not 0 <= val[1] <= 1023:
+    if val[0] == "num":
+      if not 0 <= val[1] <= 1023:
+        raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 1023")
+      ctx["count"] = val[1]
+    elif expr_uses_only(val, param_names(state)):
+      ctx["count"] = val
+    else:
       raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 1023")
-    ctx["count"] = val[1]
   elif kind == "slotset":
     key = resolve_var(stmt[1], ctx["env"], state)
     if key not in state["slots"]:
@@ -482,12 +504,12 @@ def slot_free(bank, half, op_id, p, used_banks, busy, consumers, base_reads, pas
 
 def assign_flow_buffers(schedule, loads=None):
   count, passes, out_id = schedule["count"], schedule["passes"], schedule["output"]
-  if not 0 <= count <= 1023:
+  if isinstance(count, int) and not 0 <= count <= 1023:
     raise ValueError("pipeline flow count must be 0 to 1023 (max 1024 words)")
   load_offsets, reserved = load_reservations(loads)
   for name in schedule["inputs"]:
     off, _ = load_offsets.get(name, (0, 0))
-    if isinstance(off, int) and (off < 0 or off >= 2048 or (off & 1023) + count + 1 > 1024):
+    if isinstance(off, int) and (off < 0 or off >= 2048 or (isinstance(count, int) and (off & 1023) + count + 1 > 1024)):
       raise ValueError(f"{name.lower()}: .load offset {off} and flow count {count} exceed a 1024-word half")
   consumers, last_use, base_reads = export_lifetimes(passes, out_id)
   busy, alloc, out_passes = {slot: len(passes) for slot in reserved}, {}, []
@@ -511,7 +533,8 @@ def assign_flow_buffers(schedule, loads=None):
 
 
 def emit_pipeline_read_agu(slot, bank, off, half, count, ps, line):
-  params = [("count", ("num", count))]
+  count_ast = ("num", count) if isinstance(count, int) else count
+  params = [("count", count_ast)]
   if off:
     offset_ast = ("num", off) if isinstance(off, int) else parse_expr(Parser(off, list(tokens(off)), len(off)))
     params.append(("offset", offset_ast))
@@ -541,7 +564,8 @@ def emit_pipeline_agus(pass_rec, alloc, load_offsets, count, ps, line=1):
     info = pass_rec["exports_alloc"][pe]
     op = pe_rec[pe_rec["output_unit"]]
     off = (info["bank"] * 2048 if pass_rec["extended_write"] else 0) + (0x400 if info["half"] else 0)
-    params = [("count", ("num", count))] + ([("offset", ("num", off))] if off else []) + [("cyc", ("num", 3 + 3 * op["depth"]))]
+    count_ast = ("num", count) if isinstance(count, int) else count
+    params = [("count", count_ast)] + ([("offset", ("num", off))] if off else []) + [("cyc", ("num", 3 + 3 * op["depth"]))]
     ps["lines"].extend(generate_agu(("target", ("num", pe), "write"), ("params", params), {}, ps, len(ps["lines"]), line, 4))
 
 

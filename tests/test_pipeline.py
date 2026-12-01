@@ -37,7 +37,7 @@ class PipelineParserTest(unittest.TestCase):
     cases = [(s, f"{d} declarations are not allowed in a pipeline kernel") for d in ("Agu", "Staging") for s in (f"{d} x;", f".flow {{ {d} x; }}")] + [
       (s, f"{w} not allowed in a pipeline kernel") for s, w in (
         (".pe0 { .spad = top0 + 1; }", ".pe0 is"), ("pe[0] { .spad = top0 + 1; }", "pe blocks are"),
-        (".regs { .swen = 0; }", ".regs is"), (".params { int n; }", ".params is"), ("icn xpcr = 1;", "icn is"), (".flow { icn xpcr = 1; }", "icn is"),
+        (".regs { .swen = 0; }", ".regs is"), ("icn xpcr = 1;", "icn is"), (".flow { icn xpcr = 1; }", "icn is"),
       )
     ] + [
       ("Transfer d = { memory: out, count: 3 }; .store { .transfer = d; .scope = global; .offsets { .base0 = 0; } }", ".offsets is not allowed on .store in a pipeline kernel"),
