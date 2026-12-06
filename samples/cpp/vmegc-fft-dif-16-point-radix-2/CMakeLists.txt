@@ -7,7 +7,7 @@ include(../../../cmake/vmegc.cmake)
 add_executable(vme)
 vmegc_sources(vme SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/fft-dif-16-point-radix-2.vmeg.cpp)
 
-target_include_directories(vme PRIVATE ../../../me-vme-samples)
+target_include_directories(vme PRIVATE ../../../vmeh ../../../me-vme-samples)
 
 target_compile_options(vme PRIVATE -Os -G0 -Wall -fno-pic)
 
