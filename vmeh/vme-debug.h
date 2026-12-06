@@ -134,28 +134,34 @@ static inline void vmeDebugDumpWords(const char* const path,
 
 #define _vmeDebugDisplayBuffer(digit, index, x, y) {                           \
                                                                                \
-  const int count = VME_DEBUG_BUFFER_WORD_COUNT;                               \
-  const u32 mask = (digit == VME_DEBUG_DIGIT_8) ?                              \
-    0xFFFFFFFFu : ((1u << ((digit - '0') * 4)) - 1u);                          \
-  u32* const data = (u32*)&(vmeDebugBuffers[count * index]);                   \
-  for (int i = 0; i < count; i += 4) {                                         \
-    pspDebugScreenSetXY(x, y+i/4);                                             \
-    pspDebugScreenPrintf(format, data[i+0] & mask, data[i+1] & mask,           \
-      data[i+2] & mask, data[i+3] & mask);                                     \
+  const char _vmeDbgDigit = (digit);                                           \
+  const int _vmeDbgIdx = (index);                                              \
+  const int _vmeDbgX = (x);                                                    \
+  const int _vmeDbgY = (y);                                                    \
+  const int _vmeDbgCount = VME_DEBUG_BUFFER_WORD_COUNT;                        \
+  const u32 _vmeDbgMask = (_vmeDbgDigit == VME_DEBUG_DIGIT_8) ?                \
+    0xFFFFFFFFu : ((1u << ((_vmeDbgDigit - '0') * 4)) - 1u);                   \
+  u32* const _vmeDbgData = (u32*)&(vmeDebugBuffers[_vmeDbgCount * _vmeDbgIdx]); \
+  for (int _vmeDbgI = 0; _vmeDbgI < _vmeDbgCount; _vmeDbgI += 4) {             \
+    pspDebugScreenSetXY(_vmeDbgX, _vmeDbgY + _vmeDbgI / 4);                    \
+    pspDebugScreenPrintf(_vmeDbgFmt, _vmeDbgData[_vmeDbgI + 0] & _vmeDbgMask,  \
+      _vmeDbgData[_vmeDbgI + 1] & _vmeDbgMask,                                 \
+      _vmeDbgData[_vmeDbgI + 2] & _vmeDbgMask,                                 \
+      _vmeDbgData[_vmeDbgI + 3] & _vmeDbgMask);                                \
   }                                                                            \
 }
 
 #define vmeDebugDisplayBuffer(digit, index, x, y) {                            \
                                                                                \
-  char format[36] = "0x%08lx, 0x%08lx, 0x%08lx, 0x%08lx,";                     \
-  format[4] = format[13] = format[22] = format[31] = digit;                    \
+  char _vmeDbgFmt[36] = "0x%08lx, 0x%08lx, 0x%08lx, 0x%08lx,";                 \
+  _vmeDbgFmt[4] = _vmeDbgFmt[13] = _vmeDbgFmt[22] = _vmeDbgFmt[31] = (digit);  \
   _vmeDebugDisplayBuffer(digit, index, x, y);                                  \
 }
 
 #define vmeDebugDisplayBufferWithSpace(digit, index, x, y) {                   \
                                                                                \
-  char format[28] = "%8lxh, %8lxh, %8lxh, %8lxh,";                         \
-  format[1] = format[8] = format[15] = format[22] = digit;                    \
+  char _vmeDbgFmt[28] = "%8lxh, %8lxh, %8lxh, %8lxh,";                         \
+  _vmeDbgFmt[1] = _vmeDbgFmt[8] = _vmeDbgFmt[15] = _vmeDbgFmt[22] = (digit);   \
   _vmeDebugDisplayBuffer(digit, index, x, y);                                  \
 }
 
