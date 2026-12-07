@@ -482,6 +482,10 @@ def finalize_flow_pass(pes, out_id, pending, ops_map, pass_id):
   return {"pass_id": pass_id, "pes": pes, "operations": pass_ops, "exports": pass_exports, "imports": sorted(imports - pass_ids), "inputs": sorted(inputs)}
 
 
+def _op_base_reads(op, in_pass):
+  return {ref for _, ref in op_refs(op) if (isinstance(ref, tuple) and ref[1] not in in_pass) or (isinstance(ref, str) and ref.startswith("BASE_"))}
+
+
 def schedule_flow(flow):
   ops_map = {op["id"]: op for op in flow["operations"]}
   pending = [op["id"] for op in flow["operations"]]
@@ -489,19 +493,26 @@ def schedule_flow(flow):
   out_ids = {oid for oid in outputs.values() if oid is not None}
   pass_of, passes, next_id = {}, [], [len(flow["operations"])]
   while pending:
-    pes, in_pass, next_pending = [], {}, []
+    pes, in_pass, pass_reads, next_pending = [], {}, set(), []
     for pid in pending:
       op = ops_map[pid]
       deps = [ref[1] for _, ref in op_refs(op) if isinstance(ref, tuple)]
-      if not (all(d in pass_of or d in in_pass for d in deps) and try_place_with_delays(op, pes, in_pass, next_id)):
+      if not all(d in pass_of or d in in_pass for d in deps):
         next_pending.append(pid)
+        continue
+      new_reads = pass_reads | _op_base_reads(op, in_pass)
+      if (pes and len(new_reads) > 4) or not try_place_with_delays(op, pes, in_pass, next_id):
+        next_pending.append(pid)
+      else:
+        pass_reads = new_reads
     rec = finalize_flow_pass(pes, out_ids, next_pending, ops_map, len(passes))
     for op in rec["operations"]:
       if op["id"] in ops_map:
         pass_of[op["id"]] = rec["pass_id"]
     passes.append(rec)
     pending = next_pending
-  return {"count": flow["count"], "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes}
+  op_lines = {op["id"]: op.get("line") for op in flow["operations"]}
+  return {"count": flow["count"], "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes, "op_lines": op_lines}
 
 
 def load_reservations(loads):
@@ -547,9 +558,12 @@ def slot_free(bank, half, op_id, p, used_banks, busy, consumers, base_reads, pas
   return True
 
 
-def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy, consumers, base_reads, passes, alloc, outputs):
+def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, op_lines):
   rev_out = {oid: name for name, oid in outputs.items() if name is not None}
-  label = lambda oid: rev_out.get(oid, f"op{oid}")
+  def label(oid):
+    ln = op_lines.get(oid)
+    base = rev_out.get(oid, f"op{oid}")
+    return f"{base}:L{ln}" if ln else base
   free_h = [(b, h) for b in range(4) for h in (0, 1) if busy.get((b, h), -1) < p]
   usable = [(b, h) for b, h in free_h if b not in used_banks]
   if not free_h:
@@ -563,7 +577,7 @@ def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy
     cause = f"4-bank same-pass read conflict in consumer pass {q_list} ({len(usable)} free half-buffers blocked by bank reads)"
     hint = "reduce simultaneous live Slots or base .load banks read in the same pass"
   res_s = ", ".join(f"base{b}[{h}]" for b, h in sorted(reserved)) or "none"
-  live_s = ", ".join(f"{label(oid)}@base{b}[{h}]" for oid, (b, h) in sorted(alloc.items()) if busy.get((b, h), -1) >= p) or "none"
+  live_s = ", ".join(f"{label(oid)}@base{b}[{h}]" for oid, (b, h) in sorted(alloc.items()) if last_use.get(oid, -1) >= p) or "none"
   kpref = f"pipeline kernel '{kernel_name}'" if kernel_name else "pipeline kernel"
   return f"{kpref} pass {p}/{total_passes} ({label(op_id)}): {cause} | reserved=[{res_s}] live=[{live_s}] | hint: {hint}"
 
@@ -591,7 +605,7 @@ def assign_flow_buffers(schedule, loads=None, kernel_name=""):
       banks = [pe] + [b for b in range(4) if b != pe and b not in own] + [b for b in range(4) if b != pe and b in own]
       chosen = next(((b, h) for b in banks for h in (pref, 1 - pref) if slot_free(b, h, op_id, p, used_banks, busy, consumers, base_reads, passes, alloc)), None)
       if chosen is None:
-        raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, consumers, base_reads, passes, alloc, outputs))
+        raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, schedule.get("op_lines") or {}))
       alloc[op_id] = chosen
       used_banks.add(chosen[0])
       busy[chosen] = last_use.get(op_id, p)
@@ -724,7 +738,7 @@ def compile_pipeline(state, env):
   flat = flatten_flow(flow, state.get("compat"))
   warn_wide_shifts(flat, state)
   sched = schedule_flow(flat)
-  alloc = assign_flow_buffers(sched, state["loads"], state.get("name", ""))
+  alloc = assign_flow_buffers(sched, state["loads"], state.get("owner") or "")
   built = [build_pipeline_pass(p, alloc["alloc"], alloc["load_offsets"], alloc["count"], state, state["flow"][-1]) for p in alloc["passes"]]
   state["passes"] = built
   state["stage_lines"] = [built[0]["lines"]] + [register_delta(built[i - 1], built[i]) for i in range(1, len(built))]
