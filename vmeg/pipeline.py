@@ -547,7 +547,28 @@ def slot_free(bank, half, op_id, p, used_banks, busy, consumers, base_reads, pas
   return True
 
 
-def assign_flow_buffers(schedule, loads=None):
+def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy, consumers, base_reads, passes, alloc, outputs):
+  rev_out = {oid: name for name, oid in outputs.items() if name is not None}
+  label = lambda oid: rev_out.get(oid, f"op{oid}")
+  free_h = [(b, h) for b in range(4) for h in (0, 1) if busy.get((b, h), -1) < p]
+  usable = [(b, h) for b, h in free_h if b not in used_banks]
+  if not free_h:
+    cause = "more than 8 scratchpad half-buffers across passes"
+    hint = "reduce live Slots across passes, inline cheap input ops, or split into 2 kernels"
+  elif not usable:
+    cause = "4-bank same-pass write conflict (all 4 base banks written in this pass)"
+    hint = "reduce parallel exported Slots in this pass"
+  else:
+    q_list = [q for q in consumers.get(op_id, ()) if all(b in base_reads[q] or any(alloc[imp][0] == b for imp in passes[q]["imports"] if imp in alloc and imp != op_id) for b, _ in usable)]
+    cause = f"4-bank same-pass read conflict in consumer pass {q_list} ({len(usable)} free half-buffers blocked by bank reads)"
+    hint = "reduce simultaneous live Slots or base .load banks read in the same pass"
+  res_s = ", ".join(f"base{b}[{h}]" for b, h in sorted(reserved)) or "none"
+  live_s = ", ".join(f"{label(oid)}@base{b}[{h}]" for oid, (b, h) in sorted(alloc.items()) if busy.get((b, h), -1) >= p) or "none"
+  kpref = f"pipeline kernel '{kernel_name}'" if kernel_name else "pipeline kernel"
+  return f"{kpref} pass {p}/{total_passes} ({label(op_id)}): {cause} | reserved=[{res_s}] live=[{live_s}] | hint: {hint}"
+
+
+def assign_flow_buffers(schedule, loads=None, kernel_name=""):
   count, passes = schedule["count"], schedule["passes"]
   outputs = schedule.get("outputs") or {None: schedule["output"]}
   out_ids = {oid for oid in outputs.values() if oid is not None}
@@ -570,7 +591,7 @@ def assign_flow_buffers(schedule, loads=None):
       banks = [pe] + [b for b in range(4) if b != pe and b not in own] + [b for b in range(4) if b != pe and b in own]
       chosen = next(((b, h) for b in banks for h in (pref, 1 - pref) if slot_free(b, h, op_id, p, used_banks, busy, consumers, base_reads, passes, alloc)), None)
       if chosen is None:
-        raise ValueError("pipeline kernel needs more than 8 scratchpad half-buffers across passes")
+        raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, consumers, base_reads, passes, alloc, outputs))
       alloc[op_id] = chosen
       used_banks.add(chosen[0])
       busy[chosen] = last_use.get(op_id, p)
@@ -703,7 +724,7 @@ def compile_pipeline(state, env):
   flat = flatten_flow(flow, state.get("compat"))
   warn_wide_shifts(flat, state)
   sched = schedule_flow(flat)
-  alloc = assign_flow_buffers(sched, state["loads"])
+  alloc = assign_flow_buffers(sched, state["loads"], state.get("name", ""))
   built = [build_pipeline_pass(p, alloc["alloc"], alloc["load_offsets"], alloc["count"], state, state["flow"][-1]) for p in alloc["passes"]]
   state["passes"] = built
   state["stage_lines"] = [built[0]["lines"]] + [register_delta(built[i - 1], built[i]) for i in range(1, len(built))]
