@@ -87,6 +87,7 @@ A pipeline kernel schedules a dataflow graph inside a single `.flow { … }` blo
 }
 ```
 - `.flow` requires `.count = N` (`0` to `1023`, or a `.params` expression) and at least one `.slot = expr;` or named `Slot` assignment used by a `.store { .from = slotName; }` (`slot` reads the previous `.slot`; `Slot` variables and `Slot` arrays hold named intermediates).
+- Across passes, a `pipeline` kernel has at most **8 scratchpad half-buffers** (shared by loaded `base` inputs and named `Slot` variables kept live across passes). Keep at most 8 live named `Slot` variables before `.slot = ...`; to chain more than 8 sequential steps, pass each step through `.slot = ...;` and read `slot` in the next statement (or next `Slot` assignment) so buffers are reused across passes.
 - `vmegc` places the operations, sets the AGUs and routes the results across passes by itself. `.params` scalars can be used in `.count`, in `Transfer` fields, and as constant operands in `.flow` expressions.
 - Built-in helpers `abs(x)`, `min(a, b)` and `max(a, b)` are available in `.flow`. Shifts `>= 24` on non-multiply 24-bit values emit a warning.
 - `Agu`, `Staging`, `.pe0`..`.pe7`, `pe[i]`, `.regs` and `icn` are not used in a `pipeline` kernel, and `.store` takes no `.offsets` (`vmegc` routes each `.store` from `.slot` or from the named `Slot` given in `.from`).
@@ -194,3 +195,4 @@ icn xpcr = 5, skew = 0x10;
 | [3.3.4](#334-parameters) | `the parameter 'start' is declared twice` | the same name twice in a `.params` |
 | [3.3.4](#334-parameters) | `a parameter is a C type and a name, for example 'int stage;'` | an entry with no type, or an array |
 | [3.3.4](#334-parameters) | `expected ';'` | an entry of a `.params` without its `;` |
+| [3.2.4](#324-pipeline) | `pipeline kernel needs more than 8 scratchpad half-buffers across passes` | more than 8 live `Slot` intermediates and `base` inputs across passes in a `pipeline` kernel |
