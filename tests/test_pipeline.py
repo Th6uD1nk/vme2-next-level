@@ -501,6 +501,33 @@ class PipelineCodegenTest(unittest.TestCase):
       self.assertEqual([e.memory[t["oB"] + 4 * i] for i in range(4)], [0x500, 0, 0x500, 0])
       self.assertEqual([e.memory[t["oC"] + 4 * i] for i in range(4)], [0, 0x500, 0, 0x500])
 
+  def test_allocation_error_diagnostics(self):
+    sched8 = {"count": 511, "inputs": ["TOP_0"], "output": 0, "passes": [{"pass_id": 0, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": 0, "export": 0}]}]}
+    full_loads = [{"links": [(f"BASE_{b}", 1500, "", f"m{b}", False) for b in range(4)]}]
+    with self.assertRaises(ValueError) as cm8:
+      assign_flow_buffers(sched8, full_loads, kernel_name="myKern")
+    m8 = str(cm8.exception)
+    self.assertIn("pipeline kernel 'myKern' pass 0/1", m8)
+    self.assertIn("more than 8 scratchpad half-buffers", m8)
+    self.assertIn("reserved=[base0[0], base0[1]", m8)
+    self.assertIn("hint:", m8)
+
+    sched4 = {
+      "count": 511, "inputs": ["TOP_0"], "output": 5,
+      "passes": [
+        {"pass_id": 0, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": i, "export": i} for i in range(4)]},
+        {"pass_id": 1, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": 0, "export": 4}]},
+        {"pass_id": 2, "inputs": [], "imports": [0, 1, 2, 3, 4], "pes": [{"pe": 0, "export": 5}]},
+      ],
+    }
+    with self.assertRaises(ValueError) as cm4:
+      assign_flow_buffers(sched4, [], kernel_name="bankKern")
+    m4 = str(cm4.exception)
+    self.assertIn("pipeline kernel 'bankKern' pass 1/3", m4)
+    self.assertIn("4-bank same-pass read conflict in consumer pass [2]", m4)
+    self.assertIn("live=[op0@base0[0]", m4)
+    self.assertIn("hint:", m4)
+
 
 if __name__ == "__main__":
   unittest.main()
