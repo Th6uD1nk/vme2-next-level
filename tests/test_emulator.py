@@ -1245,6 +1245,30 @@ class HalvesTransferTest(unittest.TestCase):
     emu = run_emulation(src, "b")
     self.assertEqual(emu.get_memory(emu.dmac[DMAC_MEMORY_ADDRESS], 1), [0x01080204])
 
+  def test_agu_top_step_wraps_11bit_modulo_2048(self):
+    def run_step(step_val, high_half=0):
+      emu = Emulator()
+      for i in range(16):
+        emu.scratchpad.write(TOP_OFFSET + i, 0x100 + i)
+        if high_half:
+          emu.scratchpad.write(TOP_OFFSET + 1024 + i, high_half + i)
+      emu.write(DATAPATH_BASE + 28 * 4, 0x44404440)
+      emu.write(DATAPATH_BASE + 29 * 4, 0x44444444)
+      emu.write(DATAPATH_BASE + 30 * 4, 0x44404440)
+      emu.write(DATAPATH_BASE + 27 * 4, 0)
+      emu.write(DATAPATH_BASE + agu_register(0, "top", "mode") * 4, 0x84000000)
+      emu.write(DATAPATH_BASE + agu_register(0, "top", "count") * 4, (step_val << 16) | 15)
+      emu.write(DATAPATH_BASE + agu_register(0, "write", "mode") * 4, 0x84060000)
+      emu.write(DATAPATH_BASE + agu_register(0, "write", "count") * 4, (1 << 16) | 15)
+      emu.write(DATAPATH_BASE + fu_register(0, "primary") * 4, (0 << 27) | (0 << 22) | (0x004 << 12))
+      emu.write(DMAC_BASE + DMAC_CONTROL * 4, 0x18)
+      return [emu.scratchpad.read(BASE_OFFSET + i) for i in range(16)]
+    self.assertEqual(run_step(0x0401), [0x100, 0, 0x102, 0, 0x104, 0, 0x106, 0, 0x108, 0, 0x10a, 0, 0x10c, 0, 0x10e, 0])
+    self.assertEqual(run_step(0x0401, 0x200), [0x100, 0x201, 0x102, 0x203, 0x104, 0x205, 0x106, 0x207, 0x108, 0x209, 0x10a, 0x20b, 0x10c, 0x20d, 0x10e, 0x20f])
+    self.assertEqual(run_step(0x0601), [0x100, 0, 0, 0, 0x104, 0, 0, 0, 0x108, 0, 0, 0, 0x10c, 0, 0, 0])
+    self.assertEqual(run_step(0x0101), [0x100, 0, 0, 0, 0, 0, 0, 0, 0x108, 0, 0, 0, 0, 0, 0, 0])
+    self.assertEqual(run_step(0x0801), [0x100 + i for i in range(16)])
+
 
 if __name__ == "__main__":
   unittest.main()
