@@ -117,8 +117,16 @@ class DeclareTest(unittest.TestCase):
       "vmeTransferStoreHalves(&vmeCopyVar, VME_BASE_BUFF0_WOFF);",
     ):
       self.assertIn(line, out)
-    with self.assertRaisesRegex(ValueError, r"line 2: Transfer\(Bytes\) is not generated yet"):
-      translated("volatile Buffer a[4];\n@declare { Transfer(Bytes) b = { memory: a, count: 3 }; }\n")
+    out = code(halves.replace("Halves", "Bytes"))
+    for line in (
+      "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferBytes;",
+      "VmegTransferBytes vmeVarH = { a, 3, 1, 4, 1, 4, 1 };",
+      "vme_dma(CTRL, VALUE, 0x53);",
+      "vme_dma(CTRL, VALUE, 0x5b);",
+      "vmeTransferLoadBytes(&vmeVarH, VME_TOP_BUFF0_WOFF);",
+      "vmeTransferStoreBytes(&vmeCopyVar, VME_BASE_BUFF0_WOFF);",
+    ):
+      self.assertIn(line, out)
 
 
 TRANSFER_ARRAY_LOOP = """
