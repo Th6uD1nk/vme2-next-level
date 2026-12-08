@@ -1475,12 +1475,18 @@ def build_kernel(text, block, compat):
   return name, options, lines, state
 
 
-TRANSFER_TYPES = {"basic": "VmegTransfer", "Words": "VmegTransferWords", "Halves": "VmegTransferHalves"}
+TRANSFER_TYPES = {
+  "basic": "VmegTransfer",
+  "Words": "VmegTransferWords",
+  "Halves": "VmegTransferHalves",
+  "Bytes": "VmegTransferBytes",
+}
 
 TRANSFER_STRUCTS = {
   "basic": "typedef struct { const volatile void* memory; u32 count; } VmegTransfer;",
   "Words": "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferWords;",
   "Halves": "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferHalves;",
+  "Bytes": "typedef struct { const volatile void* memory; u32 count; u32 gap; u32 step; u32 groupSize; u32 groupOuter; u32 groupInner; } VmegTransferBytes;",
 }
 
 
@@ -1515,7 +1521,7 @@ def declare_transfers(text, block):
     if statement[0] != "transferdecl":
       continue
     if statement[3] not in TRANSFER_TYPES:
-      raise ValueError(f"line {statement[-1]}: Transfer({statement[3]}) is not generated yet (only Transfer, Transfer(Words) and Transfer(Halves))")
+      raise ValueError(f"line {statement[-1]}: Transfer({statement[3]}) is not generated yet (only Transfer, Transfer(Words), Transfer(Halves) and Transfer(Bytes))")
     keys = [f"{statement[1][0]}[{i}]" for i in range(state["arrays"][statement[1][0]]["size"])] if isinstance(statement[1], tuple) else [statement[1]]
     for key in keys:
       transfer = state["transfers"][key]
