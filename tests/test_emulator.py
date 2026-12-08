@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from vmee.agu import stream_at
-from vmee.dmac import DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_SCRATCHPAD_OFFSET, MEM_FROM_16, MEM_TO_16
+from vmee.dmac import BASIC_FROM_8, BASIC_TO_8, DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_SCRATCHPAD_OFFSET, MEM_FROM_16, MEM_FROM_8, MEM_TO_16, MEM_TO_8
 from vmee.extract import array_declarations, host_main, host_program
 from vmee.fu import execute, fu_operands, opcode_entry
 from vmee.host import build_program, run_program
@@ -1221,6 +1221,29 @@ class HalvesTransferTest(unittest.TestCase):
     )
     emu = run_emulation(src, "h")
     self.assertEqual(emu.get_memory(emu.dmac[DMAC_MEMORY_ADDRESS], 2), [0x00080001, 0xfffd000d])
+
+  def test_mem_to_8_and_mem_from_8_sign_step_unaligned_basic_and_non_clobber(self):
+    e = self.run_xfer({0x100: 0x807f0100, 0x104: 0xab12ff81}, MEM_TO_8, 0x100, 7)
+    self.assertEqual([e.scratchpad.read(i) for i in range(8)], [0, 1, 0x7f, 0xffffff80, 0xffffff81, 0xffffffff, 0x12, 0xffffffab])
+    e = self.run_xfer({0x100: 0x807f0100, 0x104: 0xab12ff81}, MEM_TO_8, 0x101, 3 << 16, step=2)
+    self.assertEqual([e.scratchpad.read(i) for i in range(4)], [1, 0xffffff80, 0xffffffff, 0xffffffab])
+    e = self.run_xfer({0x100: 0x807f0100}, BASIC_TO_8, 0x100, 3)
+    self.assertEqual([e.scratchpad.read(i) for i in range(4)], [0, 1, 0x7f, 0xffffff80])
+    e = self.run_xfer({0x100: 0x55555555, 0x104: 0x55555555}, MEM_FROM_8, 0x101, 1 << 16, step=4, init_spad={0: 0x11, 1: 0xffff83})
+    self.assertEqual([e.memory[0x100], e.memory[0x104]], [0x55551155, 0x55558355])
+    e = self.run_xfer({0x100: 0x55555555}, BASIC_FROM_8, 0x100, 3, init_spad={0: 0x11, 1: 0x22, 2: 0x83, 3: 0xff})
+    self.assertEqual(e.memory[0x100], 0xff832211)
+
+  @unittest.skipUnless(shutil.which("g++"), "g++ is needed to build the host program")
+  def test_transfer_bytes_emulate_roundtrip(self):
+    src = (
+      "volatile Buffer in[1] = { 0xfe05ff01 }, out[1];\n@emulate \"b\"\n.kernel k direct {\n"
+      "  Transfer(Bytes) ti = { memory: in, count: 0, gap: 3 }, to = { memory: out, count: 0, gap: 3 };\n"
+      "  .load { .transfer = ti; .scope = global; .offsets { .top0 = 0; } }\n  .pe0 { .top = { count: 3 }; .write = { count: 3, cyc: auto }; .spad = top0 + 3; }\n"
+      "  .store { .transfer = to; .scope = global; .offsets { .base0 = 0; } }\n}\n@kernel k config | exec\nvoid run(void) { }\n"
+    )
+    emu = run_emulation(src, "b")
+    self.assertEqual(emu.get_memory(emu.dmac[DMAC_MEMORY_ADDRESS], 1), [0x01080204])
 
 
 if __name__ == "__main__":
