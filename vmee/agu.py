@@ -9,7 +9,8 @@ HALF_WORDS = BUFFER_WORDS // 2
 
 
 def mode4_offsets(view):
-  return [view["offset"] + i * view["step"] for i in range(view["elements"])]
+  step = view["step"] & (BUFFER_WORDS - 1)
+  return [view["offset"] + i * step for i in range(view["elements"])]
 
 
 AGU_MODES = {4: mode4_offsets, 2: mode4_offsets}
@@ -171,14 +172,13 @@ def stream_offsets(registers, kind, buffer, warn=lambda message: None):
       offsets = offsets[::-1]
   else:
     raise ValueError(f"the mode {view['mode']} of {label} is not modeled (modeled: {', '.join(str(mode) for mode in AGU_MODES)})")
-  for inside in offsets:
-    if inside >= BUFFER_WORDS:
-      raise ValueError(f"{label} reads the word {inside} of {kind}{buffer}, outside the buffer, the circular mode is not modeled")
   routes = routing_view(registers, kind)
   low_disabled = routes[buffer]["disabled"]
   high_disabled = routes[4 + buffer]["disabled"]
   result = []
   for inside in offsets:
+    if inside >= BUFFER_WORDS:
+      inside &= BUFFER_WORDS - 1
     if first + inside < group:
       result.append(None)
     elif inside < HALF_WORDS:
