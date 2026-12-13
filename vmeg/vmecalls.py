@@ -10,7 +10,9 @@ WAIT_CALL = "meCoreDMACPrimWaitTransferFinish();"
 
 WAITS = re.compile(r"([ \t]*\x00wait:(\w+)\x00[ \t]*\n?)((?:[ \t\r\n]|#line [^\n]*\n)*)((?=\2\())?")
 
-GAP = re.compile(r"[ \t]*" + re.escape(DISABLE) + r"[ \t]*\n?((?:[ \t\r\n]|#line [^\n]*\n|[{}])*?)[ \t]*" + re.escape(ENABLE) + r"[ \t]*\n?")
+WS = r"(?:[ \t\r\n]|#line [^\n]*\n)*"
+
+GAP = re.compile(r"[ \t]*" + re.escape(DISABLE) + r"[ \t]*\n?(" + WS + r"(?:(?:\}" + WS + r")?\{" + WS + r")?)[ \t]*" + re.escape(ENABLE) + r"[ \t]*\n?")
 
 
 ASYNC_GAP = re.compile(r"[ \t]*" + re.escape(ASYNC_END) + r"[ \t]*\n?((?:[ \t\r\n]|#line [^\n]*\n)*?)[ \t]*" + re.escape(ASYNC_START) + r"[ \t]*\n?")
