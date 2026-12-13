@@ -329,6 +329,25 @@ class KernelBlockTest(unittest.TestCase):
     self.assertEqual(out.count("vmeLibDisable();"), 1)
     self.assertEqual([line for line in out.split("\n") if line and not line.strip()], [])
 
+  def test_disable_and_enable_do_not_fuse_across_control_flow_blocks(self):
+    after_if = (
+      ".kernel k direct {\n}\n"
+      "void f(int c) {\n"
+      "  if (c) {\n    @kernel k config {\n    }\n  }\n"
+      "  @kernel k exec {\n  }\n}\n"
+    )
+    out = render(after_if, find_blocks(after_if), "x.vmeg.c")
+    self.assertEqual(out.count("vmeLibEnable();"), 2)
+    self.assertEqual(out.count("vmeLibDisable();"), 2)
+    if_else = (
+      ".kernel k direct {\n}\n"
+      "void f(int c) {\n"
+      "  if (c) {\n    @kernel k config {\n    }\n  } else {\n    @kernel k exec {\n    }\n  }\n}\n"
+    )
+    out = render(if_else, find_blocks(if_else), "x.vmeg.c")
+    self.assertEqual(out.count("vmeLibEnable();"), 2)
+    self.assertEqual(out.count("vmeLibDisable();"), 2)
+
   def test_the_attributes_and_the_vmeg_for_of_a_kernel_block_are_taken_out_wherever_they_are(self):
     text = (
       ".kernel a direct {\n}\n"
