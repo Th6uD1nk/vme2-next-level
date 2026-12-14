@@ -39,6 +39,8 @@ meLibSetSharedUncached32(64);
 #define sharedBootMaxErr  (meLibSharedMemory[6])
 #define sharedBufCount    (meLibSharedMemory[7])
 #define sharedFramePos    (meLibSharedMemory[8])
+#define sharedSoloMode    (meLibSharedMemory[9])
+#define sharedSoloTrack   (meLibSharedMemory[10])
 #define sharedSwTable     (&meLibSharedMemory[16])
 
 static volatile u32* sharedAudioBuffer __attribute__((aligned(64))) = nullptr;
@@ -488,6 +490,12 @@ static const int32_t voiceGainQ8[MAX_VOICES + 1] = {
   220, 220, 180, 141, 116, 100, 100,  86,
    81,  74,  71,  68,  62,  59,  59,  56,
    51,  51,  50,  46,  43,  43,  42,  40
+};
+
+static const char* const trackNames[MAX_VOICES] = {
+  "lead", "bass", "pluck", "pad", "bell", "cello", "flute", "brass",
+  "marimba", "organ", "arp", "choir", "bass2", "bell2", "epiano", "organ2",
+  "violin", "choir2", "marimb2", "brass2", "arp2", "flute2", "epiano2", "pluck2"
 };
 
 static inline void meInitCp0Count(void) {
@@ -997,6 +1005,8 @@ static void decodeBuffer(short* const backBuffer) {
   static uint32_t initialized = 0u;
   static uint32_t lastMode = 0u;
   static int lastCount = 1;
+  static uint32_t lastSolo = 0u;
+  static uint32_t lastTrack = 0u;
 
   if (!initialized) {
 
@@ -1005,6 +1015,8 @@ static void decodeBuffer(short* const backBuffer) {
   }
 
   uint32_t mode = sharedGenMode;
+  uint32_t solo = sharedSoloMode;
+  uint32_t soloTrack = sharedSoloTrack % VADPCM_TRACK_COUNT;
   int numVoices = (int)sharedVoiceCount;
   if (numVoices < 1) {
 
@@ -1015,22 +1027,33 @@ static void decodeBuffer(short* const backBuffer) {
     numVoices = MAX_VOICES;
   }
 
-  if (mode != lastMode || numVoices != lastCount) {
+  if (mode != lastMode || solo != lastSolo || (!solo && numVoices != lastCount) || (solo && soloTrack != lastTrack)) {
 
     initVoices(voices);
+    if (solo) {
+
+      voices[0].track = (uint8_t)soloTrack;
+      voices[0].frameIdx = 0u;
+      voices[0].st6 = 0;
+      voices[0].st7 = 0;
+    }
     lastMode = mode;
     lastCount = numVoices;
+    lastSolo = solo;
+    lastTrack = soloTrack;
   }
+
+  int effVoices = solo ? 1 : numVoices;
 
   if (mode == 0u) {
 
-    uint32_t cyc = decodeVoicesVme(vadpcmStreamVme, voices, numVoices, backBuffer);
+    uint32_t cyc = decodeVoicesVme(vadpcmStreamVme, voices, effVoices, backBuffer);
     sharedVmeUs = cyc / 166u;
-    sharedSwUs = sharedSwTable[numVoices];
+    sharedSwUs = sharedSwTable[effVoices];
   }
   else {
 
-    uint32_t cyc = decodeVoicesSw(vadpcmStreamSw, voices, numVoices, backBuffer);
+    uint32_t cyc = decodeVoicesSw(vadpcmStreamSw, voices, effVoices, backBuffer);
     sharedSwUs = cyc / 166u;
   }
 
@@ -1104,6 +1127,8 @@ int main(void) {
   sharedBootMaxErr = 0u;
   sharedBufCount = 0u;
   sharedFramePos = 0u;
+  sharedSoloMode = 0u;
+  sharedSoloTrack = 0u;
 
   meLibDefaultInit();
 
@@ -1132,23 +1157,37 @@ int main(void) {
 
       sharedGenMode = (sharedGenMode + 1u) % 2u;
     }
+    if (pressed & PSP_CTRL_START) {
+
+      sharedSoloMode = (sharedSoloMode + 1u) % 2u;
+    }
     if (pressed & (PSP_CTRL_UP | PSP_CTRL_RTRIGGER)) {
 
-      if (sharedVoiceCount < MAX_VOICES) {
+      if (sharedSoloMode) {
+
+        sharedSoloTrack = (sharedSoloTrack + 1u) % VADPCM_TRACK_COUNT;
+      }
+      else if (sharedVoiceCount < MAX_VOICES) {
 
         sharedVoiceCount += 1u;
       }
     }
     if (pressed & (PSP_CTRL_DOWN | PSP_CTRL_LTRIGGER)) {
 
-      if (sharedVoiceCount > 1u) {
+      if (sharedSoloMode) {
+
+        sharedSoloTrack = (sharedSoloTrack + VADPCM_TRACK_COUNT - 1u) % VADPCM_TRACK_COUNT;
+      }
+      else if (sharedVoiceCount > 1u) {
 
         sharedVoiceCount -= 1u;
       }
     }
 
     uint32_t mode = sharedGenMode;
-    uint32_t nv = sharedVoiceCount;
+    uint32_t solo = sharedSoloMode;
+    uint32_t trk = sharedSoloTrack % VADPCM_TRACK_COUNT;
+    uint32_t nv = solo ? 1u : sharedVoiceCount;
     uint32_t vUs = sharedVmeUs;
     uint32_t sUs = sharedSwUs;
     uint32_t vPct = (vUs * 100u) / 11610u;
@@ -1158,7 +1197,16 @@ int main(void) {
     pspDebugScreenSetXY(0, 0);
     pspDebugScreenPrintf("VME VADPCM 24-Voice Streaming\n\n");
     pspDebugScreenPrintf("Active Decoder : %s\n", mode == 0u ? "[ VME+ME ]    " : "[   ME   ]    ");
-    pspDebugScreenPrintf("Active Voices  : %2lu / %u  (UP/DOWN or L/R)      \n", (unsigned long)nv, (unsigned)MAX_VOICES);
+    if (solo) {
+
+      pspDebugScreenPrintf("Active Voices  : [ SOLO ] Track %2lu/%u (%-7s)  \n",
+        (unsigned long)(trk + 1u), (unsigned)VADPCM_TRACK_COUNT, trackNames[trk % MAX_VOICES]);
+    }
+    else {
+
+      pspDebugScreenPrintf("Active Voices  : %2lu / %u  (UP/DOWN or L/R)      \n",
+        (unsigned long)nv, (unsigned)MAX_VOICES);
+    }
     pspDebugScreenPrintf("Stream Pos     : frame %4lu / %u (buf %lu)   \n", (unsigned long)sharedFramePos, (unsigned)VADPCM_FRAME_COUNT, (unsigned long)sharedBufCount);
     pspDebugScreenPrintf("24v Mix Diff   : max %lu LSB vs 32-bit SW      \n\n", (unsigned long)sharedBootMaxErr);
     pspDebugScreenPrintf("Per 512-sample buffer (11610 us budget at 44.1kHz):\n");
@@ -1171,7 +1219,7 @@ int main(void) {
     pspDebugScreenPrintf("Speedup vs SW  : %lu.%02lux (%s)          \n",
       (unsigned long)(ratio100 / 100u), (unsigned long)(ratio100 % 100u),
       ratio100 >= 100u ? "VME Faster" : "ME Faster ");
-    pspDebugScreenPrintf("\nTRIANGLE: VME/SW   UP/DOWN: Voices   HOME: Exit\n");
+    pspDebugScreenPrintf("\nTRIANGLE: VME/SW  START: Solo  UP/DN: Sel  HOME: Exit\n");
 
     sceDisplayWaitVblankStart();
   } while (!(ctl.Buttons & PSP_CTRL_HOME));
