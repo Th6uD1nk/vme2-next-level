@@ -54,19 +54,21 @@ The syntax and the technical elements of vmeg, with the section that describes e
 |---|---|
 | `.kernel name mode { }` | [3.1](kernel.md#31-header) |
 | `direct`, `memory`, `extended`, `pipeline` | [3.2](kernel.md#32-modes) |
-| `.flow { }`, `.count`, `.slot`, `slot`, `Slot` | [3.2.4](kernel.md#324-pipeline) |
+| `.flow { }`, `.count`, `.mode`, `.slot`, `slot`, `Slot` | [3.2.4](kernel.md#324-pipeline) |
 | statements of the body | [3.3.1](kernel.md#331-statements) |
 | `.params { }` | [3.3.4](kernel.md#334-parameters) |
 | `icn xpcr = …, skew = …;` | [3.4](kernel.md#34-interconnect-registers) |
+| `.post { }` | [3.4.1](kernel.md#341-post-output-modifiers) |
+| `.regs { .icn { } }` | [3.4.2](kernel.md#342-raw-registers-regs) |
 
 ## 15.4 Agu
 
 | Element | Section |
 |---|---|
-| `Agu name = { };`, `Agu(4)` | [4.1](agu.md#41-declaring-an-agu) |
+| `Agu name = { };`, `Agu(0)` to `Agu(15)` | [4.1](agu.md#41-declaring-an-agu), [4.2.6](agu.md#426-modes-0-to-15-and-extra-parameters) |
 | `count`, `offset`, `step`, `reverse` | [4.2.1](agu.md#421-common-parameters) |
-| `inner0` | [4.2.2](agu.md#422-inner0) |
-| `repeat` | [4.2.3](agu.md#423-read-agus) |
+| `inner0`, `inner1`, `reverseInner` | [4.2.2](agu.md#422-inner0), [4.2.6](agu.md#426-modes-0-to-15-and-extra-parameters) |
+| `repeat`, `bitrev`, `modulo`, `decim`, `lastOnly` | [4.2.3](agu.md#423-read-agus), [4.2.6](agu.md#426-modes-0-to-15-and-extra-parameters) |
 | `cyc`, `auto`, `bubbles`, `sync` | [4.2.3](agu.md#423-read-agus), [4.2.4](agu.md#424-write-agus) |
 | `Agu(2)` | [4.2.5](agu.md#425-the-mode-2) |
 | `.top`, `.base`, `.write` | [4.3](agu.md#43-binding-an-agu-to-a-pe) |
