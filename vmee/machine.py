@@ -2,7 +2,7 @@ from vmee.agu import run_length, stream_at, stream_offsets, write_offsets, write
 from vmee.dmac import BASIC_FROM_8, BASIC_TO_8, CLEAR_LOCAL_BUFFER, CONTEXT_TRANSFER_BITS, CONTEXT_TRANSFER_MASK, DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_REGISTER_COUNT, DMAC_SCRATCHPAD_OFFSET, ITERATE_TO_MEMORY, ITERATE_TO_SCRATCHPAD, ITERATION_STEP_BYTES, ITERATION_STEP_HALVES, MEM_FROM_16, MEM_FROM_8, MEM_TO_16, MEM_TO_8, PRELOAD_CONTEXT, RING_TO_MEMORY, RING_TO_SCRATCHPAD, TRIGGER
 from vmee.fu import execute, fu_operands, opcode_entry
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, EDRAM_BYTES, PHYSICAL_MASK, SCRATCHPAD_BASE, STAGING_COUNT, STAGING_LAG, STAGING_WORDS, Scratchpad
-from vmee.registers import CONTEXT_WORDS, DATAPATH_BASE, FU_KINDS, REGISTER_COUNT, SWEN_REGISTER, decode_fu, fu_register, output_fu
+from vmee.registers import CONTEXT_WORDS, DATAPATH_BASE, FU_KINDS, REGISTER_COUNT, SWEN_REGISTER, decode_fu, fu_register, modifiers_view, output_fu
 
 
 class Emulator:
@@ -13,6 +13,7 @@ class Emulator:
     self.active = [0] * REGISTER_COUNT
     self.memory = {}
     self.staging = [[0] * STAGING_WORDS for _ in range(STAGING_COUNT)]
+    self.modifier_hold = [0, 0]
     self.cycles = 0
     self.last_reads = {}
     self.warnings = []
@@ -140,12 +141,80 @@ class Emulator:
       items.append((staging, view, write_offsets(bank, driver, view)))
     return items
 
+  def clamp_modifier(self, value, width, is_unsigned):
+    if width <= 0:
+      return value
+    hi = (1 << (width - 1)) - 1
+    lo = 0 if is_unsigned else -(1 << (width - 1))
+    return lo if value < lo else hi if value > hi else value
+
+  def apply_modifier_unit(self, unit, even_val, odd_val, hold_idx, is_even):
+    if unit["bypass"]:
+      val = even_val if is_even else odd_val
+    elif is_even:
+      val = even_val - odd_val if unit["sub_even"] else even_val + odd_val
+    else:
+      val = even_val - odd_val if unit["sub_odd"] else even_val + odd_val
+    if unit["pre_bias"]:
+      val += unit["pre_bias"]
+    if unit["add_one"]:
+      val += 1
+    if unit["post_shift"]:
+      val >>= 1
+    if unit["hold"]:
+      prev = self.modifier_hold[hold_idx]
+      self.modifier_hold[hold_idx] = val
+      val = val + prev
+    return self.clamp_modifier(val, unit["clamp_width"], unit["clamp_unsigned"])
+
   def collect_writes(self):
+    mods = modifiers_view(self.active)
+    routes = self.active_writes()
+    if not mods["active"]:
+      writes = []
+      for staging, view, offsets in routes:
+        for j, address in offsets:
+          slot = view["cyc"] + j - view["bubbles"] - STAGING_LAG
+          writes.append((address, self.staging_read(staging, slot) if j >= view["bubbles"] and slot >= 0 else 0))
+      return writes
+    pe_staging = {view["source_pe"]: (staging, view) for staging, view, _ in routes}
+    c_mod = mods["c"]
+    delay_map = (c_mod["delay_pe0"], c_mod["delay_pe1"], c_mod["delay_pe2"], c_mod["delay_pe3"])
+
+    def sample_pe(pe, j):
+      entry = pe_staging.get(pe)
+      if entry is None:
+        return 0
+      staging, view = entry
+      adj_j = j - (3 if delay_map[pe] else 0)
+      slot = view["cyc"] + adj_j - view["bubbles"] - STAGING_LAG
+      return self.staging_read(staging, slot) if adj_j >= view["bubbles"] and slot >= 0 else 0
+
+    def eval_pe(pe, j):
+      code = mods["routes"][pe]
+      if code == 0:
+        return sample_pe(pe, j)
+      if code == 1:
+        if pe < 2:
+          return self.apply_modifier_unit(mods["unit0"], sample_pe(0, j), sample_pe(1, j), 0, pe == 0)
+        return self.apply_modifier_unit(mods["unit1"], sample_pe(2, j), sample_pe(3, j), 1, pe == 2)
+      use_nodelay = c_mod["unit0_nodelay"] if code == 2 else c_mod["unit1_nodelay"]
+      dj = j if use_nodelay else j - 1
+      u0 = self.apply_modifier_unit(mods["unit0"], sample_pe(0, dj), sample_pe(1, dj), 0, True)
+      u1 = self.apply_modifier_unit(mods["unit1"], sample_pe(2, dj), sample_pe(3, dj), 1, True)
+      if mods["unit0"]["sub_even"] and code in (2, 3):
+        u0 = -u0
+      if mods["unit1"]["sub_even"] and code in (2, 3):
+        u1 = -u1
+      val = u0 if (code == 2 and c_mod["select_unit0"]) else (u0 + u1)
+      val += c_mod["bias"]
+      return self.clamp_modifier(val, c_mod["clamp_width"], c_mod["clamp_unsigned"])
+
     writes = []
-    for staging, view, offsets in self.active_writes():
+    for _, view, offsets in routes:
+      pe = view["source_pe"]
       for j, address in offsets:
-        slot = view["cyc"] + j - view["bubbles"] - STAGING_LAG
-        writes.append((address, self.staging_read(staging, slot) if j >= view["bubbles"] and slot >= 0 else 0))
+        writes.append((address, eval_pe(pe, j)))
     return writes
 
   def trigger(self):
