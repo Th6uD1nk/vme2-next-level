@@ -339,36 +339,69 @@ def generate_agu(target, params, env, pass_state, at, line, mode=4):
       values[key] = to_c(folded)
   if "count" not in values:
     raise ValueError(f"pe{label}.{agu}: 'count' is required")
+  raw_count = None
+  raw_step = None
+  for key, value in params[1]:
+    if key == "count":
+      raw_count = full_value(value, env)
+    elif key == "step":
+      raw_step = full_value(value, env)
+  if mode in (4, 8) and raw_count and raw_count[0] == "num" and raw_step and raw_step[0] == "num":
+    if raw_step[1] == 0 and raw_count[1] > 0:
+      raise ValueError(f"pe{label}.{agu}: step 0 in Agu({mode}) stalls on PSP hardware")
+    if raw_step[1] > 0 and (raw_step[1] & 1) == 0 and (raw_count[1] & 1) == 1:
+      raise ValueError(f"pe{label}.{agu}: even step {raw_step[1]} with odd count {raw_count[1]} in Agu({mode}) stalls on PSP hardware")
+  if mode == 2 and raw_count and raw_count[0] == "num" and raw_step and raw_step[0] == "num":
+    if raw_step[1] == 0 and raw_count[1] > 0:
+      raise ValueError(f"pe{label}.{agu}: step 0 in Agu(2) stalls on PSP hardware")
+  if mode == 0xc and raw_count and raw_count[0] == "num" and raw_count[1] == 1023 and values.get("modulo") == 0x20:
+    raise ValueError(f"pe{label}.{agu}: Agu(12) with count 1023 and modulo 32 stalls on PSP hardware")
   two = mode == 2
-  mode_arg = "agu_mode(2)" if two else "VME_DEF_MODE"
+  mode_arg = "VME_DEF_MODE" if mode == 4 else f"agu_mode({mode})"
   cyc_part = f", vme_cyc({values['cyc']})" if "cyc" in values else ""
   pass_state["agu_modes"][(pe, agu)] = {"at": at, "mode_arg": mode_arg, "offset": raw_offset, "cyc": cyc_part, "line": line}
   pass_state["agu_specs"][(pe, agu)] = (params, mode, dict(env))
   if agu == "write":
     pass_state["write_modes"][pe] = pass_state["agu_modes"][(pe, agu)]
-  mode = mode_arg
+  mode_expr = mode_arg
   if "offset" in values:
-    mode += f", {values['offset']}"
-  mode += cyc_part
+    mode_expr += f", {values['offset']}"
+  mode_expr += cyc_part
   step = f"agu_step({values['step']})" if "step" in values else "VME_DEF_STEP"
   lines = [
-    f"vme_pe{pe}(agu_{agu}(MODE), {mode});",
+    f"vme_pe{pe}(agu_{agu}(MODE), {mode_expr});",
     f"vme_pe{pe}(agu_{agu}(COUNT), {step}, {values['count']});",
   ]
   if "inner0" in values:
     inner = values["inner0"]
     lines.append(f"vme_pe{pe}(agu_{agu}(INNER_0), agu_step({inner['step']}), {inner['count']});" if two else f"vme_pe{pe}(agu_{agu}(INNER_0), {inner['count']} << 16, {inner['step']});")
+  if "inner1" in values:
+    inner1 = values["inner1"]
+    lines.append(f"vme_pe{pe}(agu_{agu}(INNER_1), {inner1['count']} << 16, {inner1['step']});")
   format0 = []
   if values.get("bubbles", "0") != "0":
     format0.append(values["bubbles"])
   if values.get("reverse"):
     format0.append("0x10000000")
+  if values.get("reverseInner"):
+    format0.append("0x20000000")
   if values.get("repeat"):
     format0.append("VME_RING_TOKEN")
   if format0:
     lines.append(f"vme_pe{pe}(agu_{agu}(FORMAT_0), {', '.join(format0)});")
+  format1 = []
   if values.get("sync"):
-    lines.append(f"vme_pe{pe}(agu_{agu}(FORMAT_1), VME_END_TOKEN);")
+    format1.append("VME_END_TOKEN")
+  if "bitrev" in values:
+    format1.append(f"0x{0x20000000 | values['bitrev']:08x}")
+  if "modulo" in values:
+    format1.append(f"0x{values['modulo']:x}")
+  if values.get("decim"):
+    format1.append("0x04030000")
+  if values.get("lastOnly"):
+    format1.append("0x08030000")
+  if format1:
+    lines.append(f"vme_pe{pe}(agu_{agu}(FORMAT_1), {' | '.join(format1)});")
   return lines
 
 
