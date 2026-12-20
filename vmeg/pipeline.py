@@ -526,7 +526,7 @@ def schedule_flow(flow):
   return {"count": flow["count"], "mode": flow.get("mode", "split"), "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes, "op_lines": op_lines}
 
 
-def load_reservations(loads):
+def load_reservations(loads, full=False):
   reserved, offsets = set(), {}
   for record in loads or ():
     for slot, words, off_text, _, _ in record.get("links", ()):
@@ -538,14 +538,14 @@ def load_reservations(loads):
         off = None
       bank = int(slot.split("_")[1])
       if slot.startswith("BASE_"):
-        if off is None:
+        if full or off is None:
           reserved.update(((bank, 0), (bank, 1)))
         else:
           if off < 1024:
             reserved.add((bank, 0))
           if off >= 1024 or (isinstance(words, int) and off + words > 1024):
             reserved.add((bank, 1))
-      offsets[slot] = (0 if off_text == "" else (off if off is not None else off_text), 1 if off is not None and off >= 1024 else 0)
+      offsets[slot] = (0 if off_text == "" else (off if off is not None else off_text), 0 if full else (1 if off is not None and off >= 1024 else 0))
   return offsets, reserved
 
 
@@ -595,38 +595,44 @@ def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy
 
 def assign_flow_buffers(schedule, loads=None, kernel_name=""):
   count, passes = schedule["count"], schedule["passes"]
+  full = schedule.get("mode") == "full"
+  max_count = 2047 if full else 1023
   outputs = schedule.get("outputs") or {None: schedule["output"]}
   out_ids = {oid for oid in outputs.values() if oid is not None}
-  if isinstance(count, int) and not 0 <= count <= 1023:
-    raise ValueError("pipeline flow count must be 0 to 1023 (max 1024 words)")
-  load_offsets, reserved = load_reservations(loads)
+  if isinstance(count, int) and not 0 <= count <= max_count:
+    raise ValueError(f"pipeline flow count must be 0 to {max_count} (max {max_count + 1} words)")
+  load_offsets, reserved = load_reservations(loads, full=full)
   for name in schedule["inputs"]:
     off, _ = load_offsets.get(name, (0, 0))
-    if isinstance(off, int) and (off < 0 or off >= 2048 or (isinstance(count, int) and (off & 1023) + count + 1 > 1024)):
-      raise ValueError(f"{name.lower()}: .load offset {off} and flow count {count} exceed a 1024-word half")
+    if isinstance(off, int) and (off < 0 or off >= 2048 or (isinstance(count, int) and (off + count + 1 > 2048 if full else (off & 1023) + count + 1 > 1024))):
+      span = "2048-word bank" if full else "1024-word half"
+      raise ValueError(f"{name.lower()}: .load offset {off} and flow count {count} exceed a {span}")
   consumers, last_use, base_reads = export_lifetimes(passes, out_ids)
   busy, alloc, out_passes = {slot: len(passes) for slot in reserved}, {}, []
   for p, rec in enumerate(passes):
     pref, used_banks, exports_alloc = p & 1, set(), {}
+    half_order = (0,) if full else (pref, 1 - pref)
     own = {pe_rec["pe"] for pe_rec in rec["pes"] if pe_rec["export"] is not None}
     for pe_rec in rec["pes"]:
       pe, op_id = pe_rec["pe"], pe_rec["export"]
       if op_id is None:
         continue
       banks = [pe] + [b for b in range(4) if b != pe and b not in own] + [b for b in range(4) if b != pe and b in own]
-      chosen = next(((b, h) for b in banks for h in (pref, 1 - pref) if slot_free(b, h, op_id, p, used_banks, busy, consumers, base_reads, passes, alloc)), None)
+      chosen = next(((b, h) for b in banks for h in half_order if slot_free(b, h, op_id, p, used_banks, busy, consumers, base_reads, passes, alloc)), None)
       if chosen is None:
         raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, schedule.get("op_lines") or {}))
       alloc[op_id] = chosen
       used_banks.add(chosen[0])
       busy[chosen] = last_use.get(op_id, p)
+      if full:
+        busy[(chosen[0], 1)] = last_use.get(op_id, p)
       exports_alloc[pe] = {"op": op_id, "bank": chosen[0], "half": chosen[1]}
-    out_passes.append(dict(rec, exports_alloc=exports_alloc, extended_write=any(info["bank"] != pe for pe, info in exports_alloc.items())))
+    out_passes.append(dict(rec, full=full, exports_alloc=exports_alloc, extended_write=any(info["bank"] != pe for pe, info in exports_alloc.items())))
   out_buffers = {k: alloc[oid] for k, oid in outputs.items() if oid is not None}
-  return {"count": count, "inputs": schedule["inputs"], "output": schedule["output"], "output_buffer": out_buffers.get(None), "output_buffers": out_buffers, "alloc": alloc, "load_offsets": load_offsets, "passes": out_passes}
+  return {"count": count, "mode": "full" if full else "split", "inputs": schedule["inputs"], "output": schedule["output"], "output_buffer": out_buffers.get(None), "output_buffers": out_buffers, "alloc": alloc, "load_offsets": load_offsets, "passes": out_passes}
 
 
-def emit_pipeline_read_agu(slot, bank, off, half, count, ps, line):
+def emit_pipeline_read_agu(slot, bank, off, half, count, ps, line, full=False):
   count_ast = ("num", count) if isinstance(count, int) else count
   params = [("count", count_ast)]
   if off:
@@ -636,21 +642,22 @@ def emit_pipeline_read_agu(slot, bank, off, half, count, ps, line):
   ps["routing_bound"][slot].add(bank)
   if ps["bank_halves"] is None:
     ps["bank_halves"] = {}
-  ps["bank_halves"][(slot, bank)] = (half,)
+  ps["bank_halves"][(slot, bank)] = (0, 1) if full else (half,)
   ps["lines"].extend(generate_agu(("target", ("num", bank), slot), ("params", params), {}, ps, len(ps["lines"]), line, 4))
 
 
 def emit_pipeline_agus(pass_rec, alloc, load_offsets, count, ps, line=1):
+  full = pass_rec.get("full", False)
   for name in sorted(r for r in pass_rec["inputs"] if r.startswith("TOP_")):
     bank = int(name.split("_")[1])
     off, half = load_offsets.get(name, (0, 0))
-    emit_pipeline_read_agu("top", bank, off, half, count, ps, line)
+    emit_pipeline_read_agu("top", bank, off, half, count, ps, line, full=full)
   base_reads = {int(r.split("_")[1]): load_offsets.get(r, (0, 0)) for r in pass_rec["inputs"] if r.startswith("BASE_")}
   for imp in pass_rec["imports"]:
     bank, half = alloc[imp]
     base_reads[bank] = (0x400 if half else 0, half)
   for bank, (off, half) in sorted(base_reads.items()):
-    emit_pipeline_read_agu("base", bank, off, half, count, ps, line)
+    emit_pipeline_read_agu("base", bank, off, half, count, ps, line, full=full)
   for pe_rec in pass_rec["pes"]:
     if pe_rec["export"] is None:
       continue
@@ -677,7 +684,7 @@ def pipeline_physical_op(op, in_pass_loc, alloc):
   return resolved
 
 
-def pipeline_fullrange_write(exports_alloc):
+def pipeline_fullrange_write(exports_alloc, full=False):
   writers = {info["bank"]: (pe, info["half"]) for pe, info in exports_alloc.items()}
   idle = min(set(range(4)) - {pe for pe, _ in writers.values()}, default=0)
   low, high = [], []
@@ -687,8 +694,12 @@ def pipeline_fullrange_write(exports_alloc):
       high.append(idle if bank == 0 else (12 | idle))
     else:
       pe, half = writers[bank]
-      low.append((8 | pe) if half == 0 else (12 | pe))
-      high.append(pe if bank == 0 else ((12 | pe) if half == 0 else (8 | pe)))
+      if full:
+        low.append(8 | pe)
+        high.append(pe if bank == 0 else (8 | pe))
+      else:
+        low.append((8 | pe) if half == 0 else (12 | pe))
+        high.append(pe if bank == 0 else ((12 | pe) if half == 0 else (8 | pe)))
   return low + high
 
 
@@ -714,13 +725,13 @@ def build_pipeline_pass(pass_rec, alloc, load_offsets, count, state=None, line=1
       ps["secondary"].add(pe)
   emit_pipeline_agus(pass_rec, alloc, load_offsets, count, ps, line)
   if pass_rec["extended_write"]:
-    ps["routing"]["write"] = pipeline_fullrange_write(pass_rec["exports_alloc"])
+    ps["routing"]["write"] = pipeline_fullrange_write(pass_rec["exports_alloc"], full=pass_rec.get("full", False))
     ps["routing_regs"].add("write")
   else:
     for pe, info in pass_rec["exports_alloc"].items():
       ps["routing"]["write"][pe] = pe
       ps["routing_bound"]["write"].add(pe)
-      ps["bank_halves"][("write", pe)] = (info["half"],)
+      ps["bank_halves"][("write", pe)] = (0, 1) if pass_rec.get("full", False) else (info["half"],)
   resolve_idle_routing(ps)
   for slot, nibbles in ps["routing"].items():
     ps["lines"].append(f"vme_icn({ROUTING_NAMES[slot]}, 0x{sum(nibble << 4 * i for i, nibble in enumerate(nibbles)):08x});")
