@@ -842,6 +842,8 @@ def emit_statement(statement, env, lines, state):
         lines.append(f"vme_mod({name[3]}, 0x{value[1]:08x});")
       elif name == "skew":
         lines.append(f"vme_icn(SKEW, 0x{value[1]:08x});")
+      elif name == "xpcr":
+        lines.append(f"vme_icn(XPCR, 0x{value[1]:08x});")
       else:
         target["routing"][name] = [value[1] >> 4 * n & 0xf for n in range(8)]
         target["routing_regs"].add(name)
@@ -1421,7 +1423,7 @@ def reg_key(line):
 def register_delta(pass1, pass2):
   prev = {reg_key(line): line for line in pass1["lines"]}
   next_keys = {reg_key(line) for line in pass2["lines"]}
-  out = [f"{key}, 0);" for key in prev if (key.startswith("vme_pe") or key.startswith("vme_mod(") or key == "vme_icn(SKEW") and key not in next_keys]
+  out = [f"{key}, 0);" for key in prev if (key.startswith("vme_pe") or key.startswith("vme_mod(") or key in ("vme_icn(SKEW", "vme_icn(XPCR")) and key not in next_keys]
   out.extend(line for line in pass2["lines"] if prev.get(reg_key(line)) != line)
   if "vme_icn(SWEN" in prev and "vme_icn(SWEN" not in next_keys and swen_mask(pass1["secondary"]) != swen_mask(pass2["secondary"]):
     out.append(f"vme_icn(SWEN, fu_on(0b{swen_mask(pass2['secondary']):04b}));")

@@ -9,7 +9,7 @@ ICN_NAMES = {
 
 AGU_KINDS = ("top", "base", "write")
 
-RAW_ICN = ("swen", "top", "base", "write", "modA", "modB", "modC", "skew")
+RAW_ICN = ("swen", "top", "base", "write", "modA", "modB", "modC", "skew", "xpcr")
 
 AGU_READ_PARAMS = ("count", "offset", "step", "inner0", "inner1", "reverse", "reverseInner", "repeat", "bitrev", "modulo", "cyc")
 AGU_WRITE_PARAMS = ("count", "offset", "step", "inner0", "inner1", "reverse", "reverseInner", "bitrev", "decim", "lastOnly", "cyc", "bubbles", "sync")
