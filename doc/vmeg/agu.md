@@ -25,7 +25,7 @@ Agu(4) other = { count: 15 };
 **Rules:**
 
 - An `Agu` is declared in a kernel, or in the block of a pe.
-- The mode of an AGU is its type: `Agu` and `Agu(4)` are the mode 4, `Agu(2)` is the mode 2. Each mode has its own parameters: [4.2](#42-parameters) for the mode 4, [4.2.5](#425-the-mode-2) for the mode 2. Another mode is an error.
+- The mode of an AGU is its type: `Agu` and `Agu(4)` are the mode 4, and `Agu(m)` accepts any mode `m` from `0` to `15` (`0x0` to `0xf`). See [4.2](#42-parameters) for mode 4, [4.2.5](#425-the-mode-2) for mode 2, and [4.2.6](#426-modes-0-to-15-and-extra-parameters) for the full range `0..15`.
 - An AGU written directly in the braces of `.top`, `.base` or `.write` has no type: it is in the mode 4.
 - The parameters are written in braces, each one with `:` between its name and its value ([2.2](language.md#22-variables)).
 - A value is a number, an `Int`, an expression ([2.5](language.md#25-expressions)) or a name that `vmegc` does not know ([2.6](language.md#26-numbers-macros-and-unknown-names)).
@@ -42,13 +42,24 @@ The parameters of the mode 4, the default mode.
 | `offset` | yes | yes | where the AGU starts in the buffer |
 | `step` | yes | yes | the distance between two words |
 | `inner0` | yes | yes | an inner range ([4.2.2](#422-inner0)) |
+| `inner1` | yes | yes | a second inner range (`{ count, step }`) |
 | `reverse` | yes | yes | the order of the words is inverted |
+| `reverseInner` | yes | yes | reverses the `inner0` range |
 | `repeat` | yes | no | the inner range is repeated ([4.2.3](#423-read-agus)) |
+| `bitrev` | yes | yes | FFT bit-reversal order (`p = 0..7`) |
+| `modulo` | yes | no | modulo wrap for `Agu(12)` |
 | `cyc` | yes | yes | a delay in cycles ([4.2.3](#423-read-agus), [4.2.4](#424-write-agus)) |
 | `bubbles` | no | yes | words of zero before the data ([4.2.4](#424-write-agus)) |
 | `sync` | no | yes | the data can be read by an operation of the same run ([4.2.4](#424-write-agus)) |
+| `decim` | no | yes | write only at the end of each `inner0` block |
+| `lastOnly` | no | yes | write only the final word of `count` |
 
-The other bits of the format registers are currently not supported.
+### 4.2.6 Modes 0 to 15 and extra parameters
+
+All AGU modes `Agu(0)` through `Agu(15)` are available. Depending on the chosen mode, `count`, `inner0` and `inner1` are enabled independently.
+
+- `Agu(6)` with both `reverse: true` and `reverseInner: true` steps `count` and `inner0` down independently.
+- Avoid configurations known to stall or run slowly: `step: 0` in `Agu(2)`, an even `step` with an odd `count` in `Agu(4)`, and `Agu(12)` with `count: 1023` combined with `bitrev` or `modulo` edge values.
 
 ### 4.2.1 Common parameters
 
