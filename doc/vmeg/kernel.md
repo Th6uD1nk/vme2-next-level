@@ -91,11 +91,12 @@ A pipeline kernel schedules a dataflow graph inside a single `.flow { … }` blo
   - `.mode = split;` (default): each of the 4 `base` banks is split into two **1024-word halves** (`8` half-buffers total), and `.count` must be `0` to `1023` (or a `.params` expression).
   - `.mode = full;`: each of the 4 `base` banks is used as a single **2048-word buffer** (`4` full buffers total), and `.count` can be `0` to `2047` (or a `.params` expression).
 - How `Slot` values are placed across passes:
-  - Operations within the same pass pass values directly through PE staging without consuming a `base` buffer.
-  - A `Slot` produced in one pass and read in a later pass is stored in a free `base` half-buffer (`split`) or full `base` bank (`full`) until its last consumer pass finishes.
+  - A single pass holds up to 4 PEs, each running up to 2 chained operations (up to 8 operations total), and reads at most 4 distinct `base` values (imported `Slot` values plus `.load` `base` banks).
+  - Operations are placed in declaration order into the earliest pass where their inputs are ready, the PE capacity fits, and the 4 `base` read limit is not exceeded; anything that does not fit spills to the next pass.
+  - Operations within the same pass exchange values directly without using a `base` buffer; only values read by a *later* pass (or exported by `.slot` / `.store { .from = …; }`) occupy a `base` half-buffer (`split`) or full `base` bank (`full`) until their last consumer pass finishes.
   - `.load` buffers targeting `base0`..`base3` stay reserved for the whole kernel (`split` reserves the touched half; `full` reserves the entire 2048-word bank).
-  - Within a single pass, each `base` bank can only be read by one value and written by one value; if more than 4 values are needed at the same time in one pass, the extra operations move to another pass.
-  - To minimize bank conflicts and extra passes: chain linear steps with `.slot = ...;` so intermediates expire immediately, avoid keeping many `Slot` variables live across distant passes, and read inputs from `top0`..`top3` directly when possible (`top` reads do not occupy `base` buffers).
+  - Within a single pass, each `base` bank can only be read by one value and written by one value; a conflict can occur even with fewer than 8 live `Slot` values if two values read together share the same bank.
+  - To minimize bank conflicts and extra passes: group operations that share the same inputs together, consume named `Slot` variables right after creating them, chain linear steps with `.slot = ...;`, and read inputs from `top0`..`top3` directly when possible (`top` reads do not occupy `base` buffers).
 - In both `split` and `full` modes, consecutive passes are paired two by two so the next pass configuration is preloaded while the current pass executes.
 - `vmegc` places the operations, sets the AGUs and routes the results across passes by itself. `.params` scalars can be used in `.count`, in `Transfer` fields, and as constant operands in `.flow` expressions.
 - Built-in helpers `abs(x)`, `min(a, b)` and `max(a, b)` are available in `.flow`. Shifts `>= 24` on non-multiply 24-bit values emit a warning.
