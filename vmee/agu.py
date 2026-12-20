@@ -145,8 +145,15 @@ def write_offsets(pe, driver, view):
     offsets = offsets[::-1]
   first = BASE_OFFSET + pe * BUFFER_WORDS
   half = bool(view["half"])
+  f1 = view["format1_info"]
+  last_j = len(offsets) - 1
+  block_len = (view["inner_step"] + 1) if (view["use_inner0"] and view["inner_step"] >= 0) else 0
   result = []
   for j, raw in enumerate(offsets):
+    if f1["last_only"] and j != last_j:
+      continue
+    if f1["decim_block"] and block_len > 0 and ((j + 1) % block_len) != 0:
+      continue
     if view["extended"] and (raw >> 11 & 3) != pe:
       continue
     inside = raw & (BUFFER_WORDS - 1)
