@@ -2,7 +2,7 @@ from math import lcm
 
 from vmee.fu import signed32
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, TOP_OFFSET
-from vmee.registers import END_TOKEN, FORMAT0_HOLD_ZERO, FORMAT0_REVERSE_INNER, RING_TOKEN, SKEW_REGISTER, SYNC_MINIMUM, agu_view, decode_skew, routing_view
+from vmee.registers import END_TOKEN, FORMAT0_HOLD_ZERO, FORMAT0_REVERSE_INNER, RING_TOKEN, SKEW_REGISTER, SYNC_MINIMUM, XPCR_REGISTER, agu_view, decode_skew, decode_xpcr, routing_view
 
 
 HALF_WORDS = BUFFER_WORDS // 2
@@ -291,6 +291,46 @@ def stream_cyc(registers, kind, buffer):
   return 0 if found is None else found[1]["cyc"]
 
 
+def xpcr_unpack_stream(stream, mode):
+  if mode == 0 or not stream:
+    return stream
+  last_lo = stream[-1] & 0xffff
+  b_stream = []
+  for w in stream:
+    lo = w & 0xffff
+    b_stream.append(lo & 0xff)
+    b_stream.append((lo >> 8) & 0xff)
+  out = []
+  if mode == 1:
+    out = [last_lo, last_lo, last_lo]
+    for k in range(len(stream)):
+      b0 = b_stream[k] if k < len(b_stream) else 0
+      b1 = b_stream[k + 1] if k + 1 < len(b_stream) else 0
+      out.append((b1 << 8) | b0)
+    return out[:len(stream)]
+  if mode == 2:
+    return [last_lo] * len(stream)
+  if mode == 3:
+    out = [last_lo, last_lo, last_lo]
+    for k in range(len(stream)):
+      b = b_stream[k] if k < len(b_stream) else 0
+      out.append((b << 8) | b)
+    return out[:len(stream)]
+  if mode == 4:
+    lb = last_lo & 0xff
+    return ([(lb << 8) | lb] + b_stream)[:len(stream)]
+  if mode == 5:
+    return ([(last_lo >> 8) & 0xff] + b_stream)[:len(stream)]
+  nibs = []
+  for b in b_stream:
+    nibs.append(b & 0xf)
+    nibs.append((b >> 4) & 0xf)
+  if mode == 6:
+    return ([(last_lo >> 8) & 0xff] + nibs)[:len(stream)]
+  snibs = [n - 16 if n & 8 else n for n in nibs]
+  return ([0] + snibs)[:len(stream)]
+
+
 def stream_at(emulator, kind, buffer, cycle, cache, synced=None):
   if cycle < 0:
     raise ValueError(f"cycle {cycle} is before the start of the run")
@@ -306,7 +346,13 @@ def stream_at(emulator, kind, buffer, cycle, cache, synced=None):
   key = (kind, buffer)
   if key not in cache:
     offsets = stream_offsets(emulator.active, kind, buffer, emulator.warn)
-    cache[key] = (offsets, None if offsets is None else emulator.read_words(offsets), stream_ring(emulator.active, kind, buffer), stream_cyc(emulator.active, kind, buffer))
+    words = None if offsets is None else emulator.read_words(offsets)
+    xpcr_val = emulator.active[XPCR_REGISTER]
+    if words is not None and xpcr_val and kind in ("top", "base") and 0 <= buffer <= 3:
+      mode = decode_xpcr(xpcr_val)[kind][buffer]
+      if mode:
+        words = xpcr_unpack_stream(words, mode)
+    cache[key] = (offsets, words, stream_ring(emulator.active, kind, buffer), stream_cyc(emulator.active, kind, buffer))
   offsets, stream, ring, cyc = cache[key]
   if stream is None:
     return 0

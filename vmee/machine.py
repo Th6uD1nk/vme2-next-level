@@ -2,7 +2,7 @@ from vmee.agu import run_length, stream_at, stream_offsets, write_offsets, write
 from vmee.dmac import BASIC_FROM_8, BASIC_TO_8, CLEAR_LOCAL_BUFFER, CONTEXT_TRANSFER_BITS, CONTEXT_TRANSFER_MASK, DMAC_BASE, DMAC_CONTROL, DMAC_COUNT, DMAC_GROUP_SIZE, DMAC_GROUP_STEPS, DMAC_ITERATION_STEP, DMAC_MEMORY_ADDRESS, DMAC_REGISTER_COUNT, DMAC_SCRATCHPAD_OFFSET, ITERATE_TO_MEMORY, ITERATE_TO_SCRATCHPAD, ITERATION_STEP_BYTES, ITERATION_STEP_HALVES, MEM_FROM_16, MEM_FROM_8, MEM_TO_16, MEM_TO_8, PRELOAD_CONTEXT, RING_TO_MEMORY, RING_TO_SCRATCHPAD, TRIGGER
 from vmee.fu import execute, fu_operands, opcode_entry
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, EDRAM_BYTES, PHYSICAL_MASK, SCRATCHPAD_BASE, STAGING_COUNT, STAGING_LAG, STAGING_WORDS, Scratchpad
-from vmee.registers import CONTEXT_WORDS, DATAPATH_BASE, FU_KINDS, REGISTER_COUNT, SWEN_REGISTER, decode_fu, fu_register, modifiers_view, output_fu
+from vmee.registers import CONTEXT_WORDS, DATAPATH_BASE, FU_KINDS, REGISTER_COUNT, SWEN_REGISTER, XPCR_REGISTER, decode_fu, decode_xpcr, fu_register, modifiers_view, output_fu
 
 
 class Emulator:
@@ -167,6 +167,33 @@ class Emulator:
       val = val + prev
     return self.clamp_modifier(val, unit["clamp_width"], unit["clamp_unsigned"])
 
+  def pack_writes_xpcr(self, writes, routes):
+    xpcr = decode_xpcr(self.active[XPCR_REGISTER])
+    if not any(xpcr["write_pack"]):
+      return writes
+    grouped = {}
+    for (_, view, offsets) in routes:
+      pe = view["source_pe"]
+      if xpcr["write_pack"][pe]:
+        grouped.setdefault(pe, [addr for _, addr in offsets])
+    if not grouped:
+      return writes
+    per_pe = {pe: [] for pe in grouped}
+    addr_owner = {addr: pe for pe, addrs in grouped.items() for addr in addrs}
+    out = []
+    for addr, val in writes:
+      pe = addr_owner.get(addr)
+      if pe is None:
+        out.append((addr, val))
+      else:
+        per_pe[pe].append(val)
+    for pe, vals in per_pe.items():
+      addrs = grouped[pe]
+      for k in range(len(vals) // 2):
+        packed = ((vals[2 * k + 1] & 0xff) << 8) | (vals[2 * k] & 0xff)
+        out.append((addrs[k], packed))
+    return out
+
   def collect_writes(self):
     mods = modifiers_view(self.active)
     routes = self.active_writes()
@@ -176,7 +203,7 @@ class Emulator:
         for j, address in offsets:
           slot = view["cyc"] + j - view["bubbles"] - STAGING_LAG
           writes.append((address, self.staging_read(staging, slot) if j >= view["bubbles"] and slot >= 0 else 0))
-      return writes
+      return self.pack_writes_xpcr(writes, routes) if self.active[XPCR_REGISTER] else writes
     pe_staging = {view["source_pe"]: (staging, view) for staging, view, _ in routes}
     c_mod = mods["c"]
     delay_map = (c_mod["delay_pe0"], c_mod["delay_pe1"], c_mod["delay_pe2"], c_mod["delay_pe3"])
@@ -215,7 +242,7 @@ class Emulator:
       pe = view["source_pe"]
       for j, address in offsets:
         writes.append((address, eval_pe(pe, j)))
-    return writes
+    return self.pack_writes_xpcr(writes, routes) if self.active[XPCR_REGISTER] else writes
 
   def trigger(self):
     self.active[:] = self.registers
