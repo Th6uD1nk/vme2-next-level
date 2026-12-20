@@ -1060,8 +1060,8 @@ class WriteRoutingAndErrorTest(unittest.TestCase):
       self.run_write_case(mode=0x84020000, format1=0x200000)
     with self.assertRaisesRegex(ValueError, "write AGU of pe0 are not modeled"):
       self.run_write_case(format0=0x1000)
-    with self.assertRaisesRegex(ValueError, "write AGU of pe0 is not modeled"):
-      self.run_write_case(mode=0x80000000)
+    mode0 = self.run_write_case(mode=0x80000000)
+    self.assertEqual([mode0.scratchpad.read(BASE_OFFSET + i) for i in range(4)], [2, 0, 0, 0])
 
 
 EXTENDED_PROGRAM = (

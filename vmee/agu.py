@@ -174,7 +174,8 @@ def half_read_view(registers, kind, buffer, route):
   allowed_f0 = view["format0_other"] & ~(FORMAT0_HOLD_ZERO | FORMAT0_REVERSE_INNER)
   f1 = view["format1_info"]
   f1_allowed = f1["bitrev"] or f1["mask_offset"] or f1["override_offset"] or (view["mode"] == 0xc and f1["low"] > 0)
-  if view["bubbles"] or allowed_f0 or (view["format1"] and not f1_allowed):
+  f0_low_allowed = f1["override_offset"] or (f1["mask_offset"] and f1["end_token"])
+  if (view["bubbles"] and not f0_low_allowed) or allowed_f0 or (view["format1"] and not f1_allowed):
     raise ValueError(f"the formats {view['format0']:#x}, {view['format1']:#x} of {label} are not modeled (modeled: 0 and {RING_TOKEN:#x} for the first, 0 for the second)")
   return label, view
 
@@ -207,6 +208,8 @@ def ring_active(view):
 def mode2_offsets(view, label, warn):
   step, count = view["parent_step"], view["parent_count"]
   inner_step, inner_count = view["inner_step"], view["inner_count"]
+  if view["hold_zero"]:
+    return [view["offset"]] * (count // (step or 1) + 1)
   if step == 0:
     warn(f"{label} has the step 0 in the register COUNT in the mode 2: not measured on the PSP, the count is read as a number of words")
     step = 1
