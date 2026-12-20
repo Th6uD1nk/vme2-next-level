@@ -371,7 +371,7 @@ def flatten_flow(flow, compat=None):
     slot_refs[step["id"]] = ref
   out_src = flow.get("outputs") or {None: flow["output"]}
   outputs = {k: slot_refs[v][1] for k, v in out_src.items() if v is not None}
-  return {"count": flow["count"], "inputs": flow["inputs"], "operations": ops, "output": outputs.get(None), "outputs": outputs, "slot_outputs": slot_refs}
+  return {"count": flow["count"], "mode": flow.get("mode", "split"), "inputs": flow["inputs"], "operations": ops, "output": outputs.get(None), "outputs": outputs, "slot_outputs": slot_refs}
 
 
 def op_refs(op):

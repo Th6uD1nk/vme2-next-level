@@ -41,7 +41,7 @@ class PipelineParserTest(unittest.TestCase):
       )
     ] + [
       ("Transfer d = { memory: out, count: 3 }; .store { .transfer = d; .scope = global; .offsets { .base0 = 0; } }", ".offsets is not allowed on .store in a pipeline kernel"),
-      (".flow { Transfer t = { memory: a, count: 3 }; }", "Transfer declarations must be outside .flow"), (".flow { .top0 = 0; }", "unknown attribute '.top0' of .flow (.count, .slot)"),
+      (".flow { Transfer t = { memory: a, count: 3 }; }", "Transfer declarations must be outside .flow"), (".flow { .top0 = 0; }", "unknown attribute '.top0' of .flow (.count, .slot, .mode)"),
     ]
     for body, expected in cases:
       with self.subTest(body=body), self.assertRaisesRegex(ValueError, re.escape(expected)):
@@ -107,9 +107,9 @@ class PipelineFlowExpansionTest(unittest.TestCase):
       (".kernel p pipeline { .flow { .slot = top0; } }\n", ".flow needs .count and at least one .slot assignment"),
       (".kernel p pipeline { .flow { .count = 1; } }\n", ".flow needs .count and at least one .slot assignment"),
       (".kernel p pipeline { .flow { .count = 1; .count = 2; .slot = top0; } }\n", "duplicate .count in .flow"),
-      (".kernel p pipeline { .flow { .count = -1; .slot = top0; } }\n", ".count in .flow must be a number from 0 to 1023"),
-      (".kernel p pipeline { .flow { .count = 1024; .slot = top0; } }\n", ".count in .flow must be a number from 0 to 1023"),
-      (".kernel p pipeline { .flow { .count = top0; .slot = top0; } }\n", ".count in .flow must be a number from 0 to 1023"),
+      (".kernel p pipeline { .flow { .count = -1; .slot = top0; } }\n", ".count in .flow must be a number from 0 to 2047"),
+      (".kernel p pipeline { .flow { .count = 1024; .slot = top0; } }\n", ".count in .flow (1024) exceeds 1023 for .mode = split"),
+      (".kernel p pipeline { .flow { .count = top0; .slot = top0; } }\n", ".count in .flow must be a number from 0 to 2047"),
       (".kernel p pipeline { Slot slot; }\n", "slot is reserved in a pipeline kernel"),
       (".kernel p pipeline { Slot s = top0; }\n", "Slot assignment must be inside .flow"),
       (".kernel p pipeline { .flow { .count = 1; .slot = slot + 1; } }\n", "'slot' is read before any .slot assignment"),
@@ -527,6 +527,28 @@ class PipelineCodegenTest(unittest.TestCase):
     self.assertIn("4-bank same-pass read conflict in consumer pass [2]", m4)
     self.assertIn("live=[op0@base0[0]", m4)
     self.assertIn("hint:", m4)
+
+  def test_mode_full_2048_codegen_shadow_overlap_and_validation(self):
+    out = self.render_pipe("    .mode = full;\n    .slot = top0 + 1;", count=2047)
+    fn = out.partition("void p() {")[2].partition("}")[0]
+    self.assertIn("vme_pe0(agu_top(COUNT), VME_DEF_STEP, 0x7ff);", fn)
+    self.assertIn("vme_pe0(agu_write(COUNT), VME_DEF_STEP, 0x7ff);", fn)
+    self.assertIn("vme_icn(AGU_TOP, 0x55505550);", fn)
+    self.assertIn("vme_icn(AGU_WRITE, 0x55505550);", fn)
+    self.assertIn("pToutStore(out, VME_BASE_BUFF0_WOFF);", out)
+
+    multi = self.render_pipe("    .mode = full;\n    .slot = ((top0 & 0xff) >> 1) + 1;\n" + "".join("    .slot = slot + 1;\n" for _ in range(8)), count=2047)
+    mfn = multi.partition("void p() {")[2].partition("}")[0]
+    self.assertEqual((mfn.count("  vmeLibStart();"), mfn.count("  _vmeLibStart();"), mfn.count("  vmeLibProcessAsync();"), mfn.count("  vmeLibFinishAsync();")), (1, 1, 2, 1))
+    self.assertIn("pToutStore(out, VME_BASE_BUFF1_WOFF);", multi)
+
+    with self.assertRaisesRegex(ValueError, "exceeds 1023 for .mode = split"):
+      self.render_pipe("    .slot = top0 + 1;", count=1024)
+    with self.assertRaisesRegex(ValueError, "must be 'split' or 'full'"):
+      self.render_pipe("    .mode = bogus;\n    .slot = top0 + 1;", count=7)
+    sched_full = {"count": 1500, "mode": "full", "inputs": ["TOP_0"], "output": 0, "passes": [{"pass_id": 0, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": 0, "export": 0}]}]}
+    with self.assertRaisesRegex(ValueError, "exceed a 2048-word bank"):
+      assign_flow_buffers(sched_full, [{"links": [("TOP_0", 1501, "600", "a", False)]}])
 
 
 if __name__ == "__main__":
