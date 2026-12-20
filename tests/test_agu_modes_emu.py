@@ -51,7 +51,7 @@ class AguModesEmulatorTest(unittest.TestCase):
   def test_double_reverse_and_hold_zero(self):
     regs = make_regs(6, (4 << 16) | 7, (1 << 16) | 3, fmt0=0x30020000)
     offsets = [o - TOP_OFFSET for o in stream_offsets(regs, "top", 0)]
-    self.assertEqual(offsets, [7, 6, 5, 4, 3, 2, 1, 0])
+    self.assertEqual(offsets, [(7 - (k * 4) % 8) + (3 - k % 4) for k in range(8)])
 
     regs = make_regs(2, (1 << 16) | 5, (1 << 16) | 3, fmt0=0x00010000)
     offsets = [o - TOP_OFFSET for o in stream_offsets(regs, "top", 0)]

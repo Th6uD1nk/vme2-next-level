@@ -29,19 +29,14 @@ def masked_agu_offsets(view, warn=lambda message: None):
   if view["hold_zero"] and effective == 2:
     return [view["offset"]] * (c_lim + 1)
   if effective == 6 and view["repeat"] and view["reverse_inner"] and i0_lim >= 0:
-    period = i0_lim + 1
-    blocks = (c_lim // period) + 1
     offsets = []
     for k in range(c_lim + 1):
-      b = k // period
-      r = k % period
+      c_idx = (k * c_step) % (c_lim + 1)
+      i0_idx = (k * i0_step) % (i0_lim + 1)
       if view["reverse"]:
-        b = (blocks - 1) - b
-        r = (period - 1) - r
-      else:
-        b = b
-      idx = b * c_step + r * i0_step
-      offsets.append(view["offset"] + idx)
+        c_idx = c_lim - c_idx
+        i0_idx = i0_lim - i0_idx
+      offsets.append(view["offset"] + c_idx + i0_idx)
     return offsets
   total = c_lim + 1
   offsets = []
