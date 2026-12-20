@@ -11,17 +11,16 @@ AGU_KINDS = ("top", "base", "write")
 
 RAW_ICN = ("swen", "top", "base", "write")
 
+AGU_READ_PARAMS = ("count", "offset", "step", "inner0", "inner1", "reverse", "reverseInner", "repeat", "bitrev", "modulo", "cyc")
+AGU_WRITE_PARAMS = ("count", "offset", "step", "inner0", "inner1", "reverse", "reverseInner", "bitrev", "decim", "lastOnly", "cyc", "bubbles", "sync")
+
 AGU_PARAMS = {
-  4: {
-    "top": ("count", "offset", "step", "inner0", "reverse", "repeat", "cyc"),
-    "base": ("count", "offset", "step", "inner0", "reverse", "repeat", "cyc"),
-    "write": ("count", "offset", "step", "inner0", "reverse", "cyc", "bubbles", "sync"),
-  },
-  2: {
-    "top": ("count", "offset", "step", "inner0", "reverse", "repeat", "cyc"),
-    "base": ("count", "offset", "step", "inner0", "reverse", "repeat", "cyc"),
-    "write": ("count", "offset", "step", "inner0", "reverse", "cyc", "bubbles", "sync"),
-  },
+  mode: {
+    "top": AGU_READ_PARAMS,
+    "base": AGU_READ_PARAMS,
+    "write": AGU_WRITE_PARAMS,
+  }
+  for mode in range(16)
 }
 
 TRANSFER_USE = ("transfer", "scope", "offsets")
@@ -417,7 +416,7 @@ def parse_int_declaration(p):
   return ("declarations", members)
 
 
-AGU_MODES = (2, 4)
+AGU_MODES = tuple(range(16))
 
 
 def parse_agu_declaration(p):

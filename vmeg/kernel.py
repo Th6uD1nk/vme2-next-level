@@ -298,7 +298,7 @@ def generate_agu(target, params, env, pass_state, at, line, mode=4):
       raise ValueError(f"pe{label}.{agu}: unknown parameter '{key}' ({', '.join(AGU_PARAMS[mode][agu])})")
     if key in values:
       raise ValueError(f"pe{label}.{agu}: duplicate parameter '{key}'")
-    if key == "inner0":
+    if key in ("inner0", "inner1"):
       values[key] = check_inner(label, agu, key, value, env)
       continue
     if value[0] == "params":
@@ -310,9 +310,21 @@ def generate_agu(target, params, env, pass_state, at, line, mode=4):
       pass_state["autos"].append({"pe": pe, "agu": agu, "expr": value, "env": env, "at": at, "line": line})
       continue
     folded = full_value(value, env)
-    if key in ("reverse", "repeat", "sync"):
+    if key in ("reverse", "reverseInner", "repeat", "sync", "decim", "lastOnly"):
       if folded[0] != "num" or folded[1] not in (0, 1):
         raise ValueError(f"pe{label}.{agu}: {key} takes true or false")
+      values[key] = folded[1]
+      continue
+    if key == "bitrev":
+      if folded[0] != "num" or not 0 <= folded[1] <= 7:
+        raise ValueError(f"pe{label}.{agu}: bitrev must be a number from 0 to 7")
+      values[key] = folded[1]
+      continue
+    if key == "modulo":
+      if mode != 0xc:
+        raise ValueError(f"pe{label}.{agu}: modulo is only supported in Agu(12) (0x8c)")
+      if folded[0] != "num" or not 1 <= folded[1] <= 65535:
+        raise ValueError(f"pe{label}.{agu}: modulo must be a number from 1 to 65535")
       values[key] = folded[1]
       continue
     if key == "bubbles" and folded[0] == "num" and not 0 <= folded[1] <= 4095:
