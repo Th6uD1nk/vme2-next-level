@@ -72,7 +72,10 @@ def write_agu(registers, bank, half=0):
   view = agu_view(registers, driver, "write")
   if not view["enabled"]:
     return None
-  if view["format0_other"] or view["repeat"] or view["format1"] not in (0, END_TOKEN):
+  if view["format0_other"] or view["repeat"]:
+    raise ValueError(f"the formats {view['format0']:#x}, {view['format1']:#x} of the write AGU of pe{driver} are not modeled (modeled: only the 12 low bits of the first, the bubbles, and 0 or {END_TOKEN:#x}, the sync, for the second)")
+  f1 = view["format1_info"]
+  if view["format1"] not in (0, END_TOKEN) and not (f1["bitrev"] or f1["decim_block"] or f1["last_only"] or f1["mask_offset"] or f1["override_offset"]):
     raise ValueError(f"the formats {view['format0']:#x}, {view['format1']:#x} of the write AGU of pe{driver} are not modeled (modeled: only the 12 low bits of the first, the bubbles, and 0 or {END_TOKEN:#x}, the sync, for the second)")
   view["sync"] = view["format1"] == END_TOKEN
   view["half"] = half
@@ -100,11 +103,44 @@ def run_length(registers):
   return max((view["cyc"] + view["elements"] for _, _, view in write_routes(registers)), default=0)
 
 
+def bitrev(value, bits):
+  out = 0
+  for _ in range(bits):
+    out = (out << 1) | (value & 1)
+    value >>= 1
+  return out
+
+
+def apply_format1(offsets, view):
+  f1 = view["format1_info"]
+  if not view["format1"]:
+    return offsets
+  base_offset = (view["format0"] & 0xffff) if f1["override_offset"] else view["offset"]
+  if view["mode"] == 0xc and f1["low"] > 0 and not f1["bitrev"]:
+    mod = f1["low"]
+    step = view["parent_step"] & (BUFFER_WORDS - 1)
+    return [base_offset + ((i * step) % mod) for i in range(len(offsets))]
+  result = offsets
+  if f1["mask_offset"]:
+    add_f0 = (view["format0"] & 0xffff) if f1["end_token"] else 0
+    mask = base_offset & (BUFFER_WORDS - 1)
+    result = [((val - view["offset"]) + add_f0) & mask for val in result]
+  elif f1["override_offset"]:
+    result = [(val - view["offset"]) + base_offset for val in result]
+  if f1["bitrev"]:
+    bits = f1["low"] & 0xf
+    if bits > 0:
+      span = 1 << bits
+      result = [base_offset + (bitrev(i & (span - 1), bits) | (i & ~(span - 1))) for i in range(len(result))]
+  return result
+
+
 def write_offsets(pe, driver, view):
   label = f"the write AGU of pe{driver}"
   if view["mode"] not in AGU_MODES:
     raise ValueError(f"the mode {view['mode']} of {label} is not modeled (modeled: {', '.join(str(mode) for mode in AGU_MODES)})")
   offsets = AGU_MODES[view["mode"]](view)
+  offsets = apply_format1(offsets, view)
   if view["reverse"]:
     offsets = offsets[::-1]
   first = BASE_OFFSET + pe * BUFFER_WORDS
@@ -129,7 +165,9 @@ def half_read_view(registers, kind, buffer, route):
     raise ValueError(f"the {kind} AGU of pe{driver}, that drives {kind}{buffer}, is not enabled")
   label = f"the {kind} AGU of pe{driver}"
   allowed_f0 = view["format0_other"] & ~(FORMAT0_HOLD_ZERO | FORMAT0_REVERSE_INNER)
-  if view["bubbles"] or allowed_f0 or view["format1"]:
+  f1 = view["format1_info"]
+  f1_allowed = f1["bitrev"] or f1["mask_offset"] or f1["override_offset"] or (view["mode"] == 0xc and f1["low"] > 0)
+  if view["bubbles"] or allowed_f0 or (view["format1"] and not f1_allowed):
     raise ValueError(f"the formats {view['format0']:#x}, {view['format1']:#x} of {label} are not modeled (modeled: 0 and {RING_TOKEN:#x} for the first, 0 for the second)")
   return label, view
 
@@ -213,11 +251,11 @@ def stream_offsets(registers, kind, buffer, warn=lambda message: None):
     offsets = ring_offsets(view)
   elif view["mode"] in AGU_MODES:
     if view["mode"] == 4:
-      offsets = AGU_MODES[4](view)
+      offsets = apply_format1(AGU_MODES[4](view), view)
       if view["reverse"]:
         offsets = offsets[::-1]
     else:
-      offsets = masked_agu_offsets(view, warn)
+      offsets = apply_format1(masked_agu_offsets(view, warn), view)
       if view["reverse"] and not (view["effective_mode"] == 6 and view["repeat"] and view["reverse_inner"]):
         offsets = offsets[::-1]
   else:
