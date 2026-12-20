@@ -5,6 +5,7 @@ import sys
 import time
 
 from vmeg.blocks import find_blocks, kernel_name
+from vmeg.cache import cache_path, compiler_tag, kernel_hash, load_cache, save_cache
 from vmeg.host import BUFFER_TYPE, is_pointer, build_only, call_edits, check_buffers, check_decorators, check_local_sources, check_params, params_by_kernel, definition_edits, line_indent, memories_by_kernel, memory_edits, on_process_edit, passthrough
 from vmeg.kernel import block_statement_records, build_kernel, declare_struct_types, generate
 from vmeg.listing import kernel_operation_lines
@@ -99,7 +100,7 @@ def directive_break(out):
   return "" if out[-1].endswith("\n") else "\n"
 
 
-def translate(text, blocks, path, registry=None, warnings=None, compat=None):
+def translate(text, blocks, path, registry=None, warnings=None, compat=None, cache_file=None):
   quoted = path.replace("\\", "\\\\").replace('"', '\\"')
   toks = list(tokens(text))
   registry = registry or project_registry([(path, text)], compat=compat)
@@ -109,12 +110,37 @@ def translate(text, blocks, path, registry=None, warnings=None, compat=None):
   found = []
   codes = []
   staged_kernels = {call["name"] for call in registry["calls"] if call.get("has_async") or ("config" in call["actions"] and "exec" not in call["actions"])}
-  for block in blocks:
-    began = time.perf_counter()
-    staged = block[0] == "kernel" and kernel_name(text, block) in staged_kernels
-    codes.append(generate(text, block, found, compat, staged))
-    if block[0] == "kernel":
-      print(f"vmegc: kernel {kernel_name(text, block)} transpiled ({(time.perf_counter() - began) * 1000:.0f} ms)", file=sys.stderr, flush=True)
+  cache = load_cache(cache_file) if cache_file else None
+  tag = compiler_tag() if cache_file else None
+  dirty = False
+  try:
+    for block in blocks:
+      began = time.perf_counter()
+      if block[0] == "kernel":
+        name = kernel_name(text, block)
+        staged = name in staged_kernels
+        if cache is not None:
+          h = kernel_hash(name, text[block[1]:block[3]], compat, staged, tag)
+          entry = cache.get(name)
+          if isinstance(entry, dict) and entry.get("hash") == h:
+            codes.append(entry["code"])
+            found.extend((line, msg) for line, msg in entry.get("warnings", []))
+            print(f"vmegc: kernel {name} cached", file=sys.stderr, flush=True)
+            continue
+        print(f"vmegc: kernel {name} compiling...", file=sys.stderr, flush=True)
+        local_found = []
+        code = generate(text, block, local_found, compat, staged)
+        codes.append(code)
+        found.extend(local_found)
+        if cache is not None:
+          cache[name] = {"hash": h, "code": code, "warnings": [[line, msg] for line, msg in local_found]}
+          dirty = True
+        print(f"vmegc: kernel {name} transpiled ({(time.perf_counter() - began) * 1000:.0f} ms)", file=sys.stderr, flush=True)
+      else:
+        codes.append(generate(text, block, found, compat, False))
+  finally:
+    if dirty and cache_file:
+      save_cache(cache_file, cache)
   records, per_block, call_params, call_memories = block_statement_records(text, blocks)
   codes = [statement_code(text, block, records[block[1]]) if block[0] == "block-statement" else f"{line_indent(text, block[1])}  {code}" if block[0] == "kernel-block-end" and code else indented(text, block, code) if block[0] == "declare" else code for block, code in zip(blocks, closing_codes(text, blocks, codes))]
   check_decorators(text, blocks, registry)
@@ -162,6 +188,7 @@ def main(argv=None):
   parser.add_argument("--kernel")
   parser.add_argument("--ops", action="store_true")
   parser.add_argument("--compat", choices=["fat"])
+  parser.add_argument("--no-cache", action="store_true")
   args = parser.parse_args(argv)
 
   if args.ops:
@@ -236,16 +263,17 @@ def main(argv=None):
   results = []
   named = {}
   for path, text, blocks in found:
-    try:
-      result = translate(text, blocks, path, registry, warnings, args.compat)
-    except ValueError as e:
-      print(f"{path}: {e}", file=sys.stderr)
-      return 1
     output = args.output or default_output(path)
     if output in named:
       print(f"{path}: the output '{output}' is already the output of {named[output]}", file=sys.stderr)
       return 1
     named[output] = path
+    cpath = None if args.no_cache else cache_path(output)
+    try:
+      result = translate(text, blocks, path, registry, warnings, args.compat, cpath)
+    except ValueError as e:
+      print(f"{path}: {e}", file=sys.stderr)
+      return 1
     results.append((output, result))
 
   for path, line, message in warnings:
