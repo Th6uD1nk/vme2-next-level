@@ -3,6 +3,7 @@ import re
 from vmeg.blocks import body_tokens, decorator_names, kernel_mode, kernel_name
 from vmeg.host import block_owners
 from vmeg.macros import known_macros
+from vmeg.modifier import encode_post
 from vmeg.expr import fold, substitute, to_c
 from vmeg.expr import value as full_value
 from vmeg.operations import FAT_FALLBACKS, FUNCTIONS, OPCODE_KINDS, OPERATIONS, OPERATORS, PATTERN_OPERATORS, ROOT_OPERATORS
@@ -842,6 +843,15 @@ def emit_statement(statement, env, lines, state):
         target["routing_regs"].add(name)
         if name == "write":
           target["write_reg_seq"] = next_write_seq(target)
+  elif kind == "post":
+    target = pass_for(state, (state["active_pass"] or 0) * 4)
+    if target.get("post_used"):
+      raise ValueError(f"line {statement[-1]}: duplicate .post block in kernel")
+    target["post_used"] = True
+    mod_a, mod_b, mod_c = encode_post(statement[1], env)
+    for reg_name, val in (("A", mod_a), ("B", mod_b), ("C", mod_c)):
+      if val:
+        lines.append(f"vme_mod({reg_name}, 0x{val:08x});")
   elif kind == "icn":
     target = pass_for(state, (state["active_pass"] or 0) * 4)
     for icn, value in statement[1]:
@@ -1407,7 +1417,7 @@ def reg_key(line):
 def register_delta(pass1, pass2):
   prev = {reg_key(line): line for line in pass1["lines"]}
   next_keys = {reg_key(line) for line in pass2["lines"]}
-  out = [f"{key}, 0);" for key in prev if key.startswith("vme_pe") and key not in next_keys]
+  out = [f"{key}, 0);" for key in prev if (key.startswith("vme_pe") or key.startswith("vme_mod(")) and key not in next_keys]
   out.extend(line for line in pass2["lines"] if prev.get(reg_key(line)) != line)
   if "vme_icn(SWEN" in prev and "vme_icn(SWEN" not in next_keys and swen_mask(pass1["secondary"]) != swen_mask(pass2["secondary"]):
     out.append(f"vme_icn(SWEN, fu_on(0b{swen_mask(pass2['secondary']):04b}));")
