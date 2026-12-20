@@ -10,9 +10,18 @@ MODIFIER_A_REGISTER = 24
 MODIFIER_B_REGISTER = 25
 MODIFIER_C_REGISTER = 26
 RING_TOKEN = 0x20000
+FORMAT0_HOLD_ZERO = 1 << 16
 FORMAT0_BUBBLES_MASK = 0xfff
 FORMAT0_REVERSE = 1 << 28
+FORMAT0_REVERSE_INNER = 1 << 29
 END_TOKEN = 0x200000
+FORMAT1_LOW_MASK = 0xffff
+FORMAT1_MASK_OFFSET = 1 << 22
+FORMAT1_OVERRIDE_OFFSET = 0x01800000
+FORMAT1_DECIM_BLOCK = 1 << 26
+FORMAT1_LAST_ONLY = 1 << 27
+FORMAT1_BITREV = 1 << 29
+AGU_MODE_ALIASES = {8: 4, 9: 6, 10: 6, 11: 7, 12: 7, 13: 7, 14: 7, 15: 7}
 SYNC_MINIMUM = 7
 ROUTING_REGISTERS = {"top": 28, "base": 29, "write": 30}
 AGU_FIRST_REGISTER = 33
@@ -39,12 +48,33 @@ def decode_mode(value):
   return bool(value >> 31), (value >> 24) & 0xf, value & 0x70ffffff
 
 
+def decode_agu_mode_mask(mode):
+  effective = AGU_MODE_ALIASES.get(mode, mode)
+  return effective, bool(effective & 4), bool(effective & 2), bool(effective & 1)
+
+
 def decode_format0(value):
   return {
     "bubbles": value & FORMAT0_BUBBLES_MASK,
+    "hold_zero": bool(value & FORMAT0_HOLD_ZERO),
     "repeat": bool(value & RING_TOKEN),
     "reverse": bool(value & FORMAT0_REVERSE),
+    "reverse_inner": bool(value & FORMAT0_REVERSE_INNER),
     "format0_other": value & ~(FORMAT0_BUBBLES_MASK | RING_TOKEN | FORMAT0_REVERSE) & 0xffffffff,
+  }
+
+
+def decode_format1(value):
+  known = FORMAT1_LOW_MASK | END_TOKEN | FORMAT1_MASK_OFFSET | FORMAT1_OVERRIDE_OFFSET | FORMAT1_DECIM_BLOCK | FORMAT1_LAST_ONLY | FORMAT1_BITREV
+  return {
+    "low": value & FORMAT1_LOW_MASK,
+    "end_token": bool(value & END_TOKEN),
+    "mask_offset": bool(value & FORMAT1_MASK_OFFSET),
+    "override_offset": (value & FORMAT1_OVERRIDE_OFFSET) == FORMAT1_OVERRIDE_OFFSET,
+    "decim_block": bool(value & FORMAT1_DECIM_BLOCK),
+    "last_only": bool(value & FORMAT1_LAST_ONLY),
+    "bitrev": bool(value & FORMAT1_BITREV),
+    "format1_other": value & ~known & 0xffffffff,
   }
 
 
@@ -61,17 +91,20 @@ def decode_offset_cyc(rest):
 
 def agu_view(registers, pe, agu):
   enabled, mode, rest = decode_mode(registers[agu_register(pe, agu, "mode")])
+  effective_mode, use_count, use_inner0, use_inner1 = decode_agu_mode_mask(mode)
   step, elements = decode_count(registers[agu_register(pe, agu, "count")])
   offset, cyc = decode_offset_cyc(rest)
   count_register = registers[agu_register(pe, agu, "count")]
   inner_count, inner_step = decode_inner(registers[agu_register(pe, agu, "inner0")])
+  inner1_hi, inner1_lo = decode_inner(registers[agu_register(pe, agu, "inner1")])
   if mode == 2:
     step, elements = inner_count, inner_step + 1
     inner_count, inner_step = inner_step, step
   format0 = registers[agu_register(pe, agu, "format0")]
-  return {"enabled": enabled, "mode": mode, "offset": offset, "cyc": cyc, "step": step, "elements": elements,
-    "parent_step": count_register >> 16, "parent_count": count_register & 0xffff, "inner_count": inner_count, "inner_step": inner_step, "format0": format0, **decode_format0(format0),
-    "format1": registers[agu_register(pe, agu, "format1")]}
+  format1 = registers[agu_register(pe, agu, "format1")]
+  return {"enabled": enabled, "mode": mode, "effective_mode": effective_mode, "use_count": use_count, "use_inner0": use_inner0, "use_inner1": use_inner1, "offset": offset, "cyc": cyc, "step": step, "elements": elements,
+    "parent_step": count_register >> 16, "parent_count": count_register & 0xffff, "inner_count": inner_count, "inner_step": inner_step, "inner1_hi": inner1_hi, "inner1_lo": inner1_lo, "format0": format0, **decode_format0(format0),
+    "format1": format1, "format1_info": decode_format1(format1)}
 
 
 def decode_swen(value):
