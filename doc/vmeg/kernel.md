@@ -118,6 +118,7 @@ The body of a kernel (.kernel) describes what the VME computes and moves. It hol
 | `Slot name;`, `Slot name = …;` | declares a named intermediate in a `pipeline` kernel | [2.2](language.md#22-variables) |
 | `.load { … }`, `.store { … }` | moves data between the RAM and the scratchpad | [Transfers](transfers.md) |
 | `icn xpcr = …, skew = …;` | writes the interconnect registers | [3.4](#34-interconnect-registers) |
+| `.regs { .icn { … } }` | writes supported raw interconnect registers | [3.4.2](#342-raw-registers-regs) |
 | `.params { … }` | declares the parameters of the kernel | [3.3.4](#334-parameters) |
 | `for p in a..b { … }` | repeats statements | [2.7](language.md#27-loops) |
 
@@ -176,14 +177,30 @@ A kernel can take parameters: values that the call gives to it, instead of value
 icn xpcr = 5, skew = 0x10;
 ```
 
-| Register | Role |
-|---|---|
-| `xpcr` | cross pack control register: unpack on read, pack on write |
-| `skew` | stream router with skew |
+| Register | Role | Bit layout |
+|---|---|---|
+| `xpcr` | cross pack control register: unpack on read, pack on write | `top_unpack[31:20]`, `base_unpack[19:8]`, `write_pack[3:0]` (`3`-bit unpack modes `0..7` per bank; `2x u8 -> u16` write pack per bank) |
+| `skew` | stream router with broadcast and delay | `top[31:16]`, `base[15:0]` (per-PE 3-bit delay: `0..3` normal, `4..7` broadcast with `1..4` cycle delay) |
 
 - The two can be written in one statement or in two. Each one at most once in a kernel.
 - The value is a number, an expression ([2.5](language.md#25-expressions)) or a name that `vmegc` does not know ([2.6](language.md#26-numbers-macros-and-unknown-names)). It is written as it is and not checked.
 - The other interconnect registers, the routing of the buffers and the outputs of the pes that hold two operations, are not written with `icn`: they are set from the kernel, see [Staging, routing and warnings](staging-routing.md).
+
+### 3.4.2 Raw registers (`.regs`)
+
+`.regs { .icn { … } }` lets you write supported raw interconnect registers directly:
+
+```c
+.regs {
+  .icn {
+    .xpcr = 0x00000001;
+    .skew = 0x00000000;
+    .modA = 0x00000000;
+  }
+}
+```
+
+Currently supported registers inside `.regs { .icn { … } }`: `.swen`, `.top`, `.base`, `.write`, `.modA`, `.modB`, `.modC`, `.skew`, `.xpcr`. Each register may appear at most once in the block. Other groups outside `.icn` are not yet exposed in `.regs`.
 
 ## 3.5 Errors
 
