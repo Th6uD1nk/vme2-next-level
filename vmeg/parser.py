@@ -774,6 +774,22 @@ def parse_flow(p):
   return ("flow", parse_block_items(p, parse_flow_statement))
 
 
+def parse_post_statement(p):
+  tok = p.peek()
+  line = p.text.count("\n", 0, tok[2]) + 1
+  p.expect(".")
+  name = p.ident()
+  p.expect("=")
+  expr = parse_expr(p)
+  p.expect(";")
+  return (name, expr, line)
+
+
+def parse_post(p):
+  p.expect("{")
+  return ("post", parse_block_items(p, parse_post_statement))
+
+
 def parse_params_definition(p):
   if p.accept(";"):
     return ("paramsdef", [])
@@ -921,6 +937,11 @@ def parse_statement(p):
     if following is not None and following[0] == "ident" and PE_NAME.match(following[1]):
       p.i += 1
       return parse_pe_statement(p) + (line,)
+    if following is not None and following[0] == "ident" and following[1] == "post" and not p.in_call:
+      if p.pipeline:
+        p.error(".post is not allowed in a pipeline kernel", following)
+      p.i += 2
+      return parse_post(p) + (line,)
     if following is not None and following[0] == "ident" and following[1] == "regs" and not p.in_call:
       p.i += 2
       return parse_regs(p) + (line,)
