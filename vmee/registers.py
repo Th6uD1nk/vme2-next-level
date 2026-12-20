@@ -229,3 +229,12 @@ def decode_skew(value):
     "top": decode_skew_half((value >> 16) & 0xffff),
     "active": bool(value & 0x3fff3fff),
   }
+
+
+def decode_xpcr(value):
+  return {
+    "top": [(value >> (29 - 3 * pe)) & 0x7 for pe in range(4)],
+    "base": [(value >> (17 - 3 * pe)) & 0x7 for pe in range(4)],
+    "write_pack": [bool((value >> (3 - pe)) & 1) for pe in range(4)],
+    "active": bool(value & 0xffffff0f),
+  }
