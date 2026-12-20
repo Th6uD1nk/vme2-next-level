@@ -6,6 +6,8 @@ FU_OPERAND_REGISTERS = {"primary": 8, "secondary": 16}
 MUX_FRONT_SHIFT = 27
 MUX_BACK_SHIFT = 22
 SWEN_REGISTER = 27
+XPCR_REGISTER = 31
+SKEW_REGISTER = 32
 MODIFIER_A_REGISTER = 24
 MODIFIER_B_REGISTER = 25
 MODIFIER_C_REGISTER = 26
@@ -206,4 +208,24 @@ def modifiers_view(registers):
     "unit1": decode_modifier_unit(mod_b),
     "c": decode_modifier_c(mod_c),
     "active": bool(mod_a or mod_b or mod_c),
+  }
+
+
+def decode_skew_half(value):
+  src_idx = (value >> 12) & 0x3
+  slots = []
+  for pe in range(4):
+    code = (value >> (3 * pe)) & 0x7
+    if code & 4:
+      slots.append({"broadcast": True, "src": src_idx, "delay": 1 + (code & 3)})
+    else:
+      slots.append({"broadcast": False, "src": pe, "delay": 0})
+  return {"src_idx": src_idx, "slots": slots}
+
+
+def decode_skew(value):
+  return {
+    "base": decode_skew_half(value & 0xffff),
+    "top": decode_skew_half((value >> 16) & 0xffff),
+    "active": bool(value & 0x3fff3fff),
   }
