@@ -758,8 +758,8 @@ def parse_flow_statement(p):
   elif tok[0] == "punct" and tok[1] == ".":
     p.i += 1
     field = p.ident()
-    if field not in ("count", "slot"):
-      p.error(f"unknown attribute '.{field}' of .flow (.count, .slot)", tok)
+    if field not in ("count", "slot", "mode"):
+      p.error(f"unknown attribute '.{field}' of .flow (.count, .slot, .mode)", tok)
     head, target = f"flow{field}", ()
   else:
     p.error(f"unknown statement '{tok[1]}' in .flow", tok)

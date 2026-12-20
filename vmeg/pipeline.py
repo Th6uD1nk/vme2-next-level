@@ -102,18 +102,25 @@ def apply_flow_statement(stmt, ctx, state):
   kind, line = stmt[0], stmt[-1]
   if kind in ("int", "elemset", "slotdecl"):
     emit_statement(stmt, ctx["env"], [], state)
+  elif kind == "flowmode":
+    if ctx["mode"] is not None:
+      raise ValueError(f"line {line}: duplicate .mode in .flow")
+    val = stmt[1]
+    if val[0] != "name" or val[1] not in ("split", "full"):
+      raise ValueError(f"line {line}: .mode in .flow must be 'split' or 'full'")
+    ctx["mode"] = val[1]
   elif kind == "flowcount":
     if ctx["count"] is not None:
       raise ValueError(f"line {line}: duplicate .count in .flow")
     val = fold(stmt[1], ctx["env"])
     if val[0] == "num":
-      if not 0 <= val[1] <= 1023:
-        raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 1023")
+      if not 0 <= val[1] <= 2047:
+        raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 2047")
       ctx["count"] = val[1]
     elif expr_uses_only(val, param_names(state)):
       ctx["count"] = val
     else:
-      raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 1023")
+      raise ValueError(f"line {line}: .count in .flow must be a number from 0 to 2047")
   elif kind == "slotset":
     key = resolve_var(stmt[1], ctx["env"], state)
     if key not in state["slots"]:
@@ -128,7 +135,7 @@ def apply_flow_statement(stmt, ctx, state):
 def expand_flow(state, env):
   if state["flow"] is None:
     raise ValueError("pipeline kernel needs a .flow block")
-  ctx = {"count": None, "cursor": None, "steps": [], "inputs": set(), "env": dict(env)}
+  ctx = {"count": None, "mode": None, "cursor": None, "steps": [], "inputs": set(), "env": dict(env)}
   queue = list(state["flow"][1])
   while queue:
     stmt = queue.pop(0)
@@ -136,6 +143,10 @@ def expand_flow(state, env):
       queue[:0] = unrolled(stmt, ctx["env"])
       continue
     apply_flow_statement(stmt, ctx, state)
+  mode = ctx["mode"] or "split"
+  max_count = 2047 if mode == "full" else 1023
+  if isinstance(ctx["count"], int) and not 0 <= ctx["count"] <= max_count:
+    raise ValueError(f"line {state['flow'][-1]}: .count in .flow ({ctx['count']}) exceeds {max_count} for .mode = {mode}")
   named = [s["from"] for s in state.get("stores", ()) if s.get("auto_store") and s.get("from") is not None]
   if ctx["count"] is None or (ctx["cursor"] is None and not named):
     raise ValueError(f"line {state['flow'][-1]}: .flow needs .count and at least one .slot assignment")
@@ -144,7 +155,7 @@ def expand_flow(state, env):
     if state["slots"].get(name) is None:
       raise ValueError(f"line {state['flow'][-1]}: unknown Slot '{name}' in .store .from")
     outputs[name] = state["slots"][name][1]
-  return {"count": ctx["count"], "steps": ctx["steps"], "inputs": sorted(ctx["inputs"]), "output": outputs.get(None), "outputs": outputs}
+  return {"count": ctx["count"], "mode": mode, "steps": ctx["steps"], "inputs": sorted(ctx["inputs"]), "output": outputs.get(None), "outputs": outputs}
 
 
 def emit_pipeline_op(ops, operation):
@@ -512,7 +523,7 @@ def schedule_flow(flow):
     passes.append(rec)
     pending = next_pending
   op_lines = {op["id"]: op.get("line") for op in flow["operations"]}
-  return {"count": flow["count"], "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes, "op_lines": op_lines}
+  return {"count": flow["count"], "mode": flow.get("mode", "split"), "inputs": flow["inputs"], "output": flow["output"], "outputs": outputs, "passes": passes, "op_lines": op_lines}
 
 
 def load_reservations(loads):
