@@ -117,6 +117,7 @@ The body of a kernel (.kernel) describes what the VME computes and moves. It hol
 | `.flow { .count = …; .slot = …; }` | describes the dataflow of a `pipeline` kernel | [3.2.4](#324-pipeline) |
 | `Slot name;`, `Slot name = …;` | declares a named intermediate in a `pipeline` kernel | [2.2](language.md#22-variables) |
 | `.load { … }`, `.store { … }` | moves data between the RAM and the scratchpad | [Transfers](transfers.md) |
+| `.post { … }` | configures post-PE modifiers (butterfly, shift, clamp, bias) | [3.4.1](#341-post-output-modifiers) |
 | `icn xpcr = …, skew = …;` | writes the interconnect registers | [3.4](#34-interconnect-registers) |
 | `.regs { .icn { … } }` | writes supported raw interconnect registers | [3.4.2](#342-raw-registers-regs) |
 | `.params { … }` | declares the parameters of the kernel | [3.3.4](#334-parameters) |
@@ -185,6 +186,27 @@ icn xpcr = 5, skew = 0x10;
 - The two can be written in one statement or in two. Each one at most once in a kernel.
 - The value is a number, an expression ([2.5](language.md#25-expressions)) or a name that `vmegc` does not know ([2.6](language.md#26-numbers-macros-and-unknown-names)). It is written as it is and not checked.
 - The other interconnect registers, the routing of the buffers and the outputs of the pes that hold two operations, are not written with `icn`: they are set from the kernel, see [Staging, routing and warnings](staging-routing.md).
+
+### 3.4.1 `.post` (output modifiers)
+
+`.post { … }` configures the output modifier stage (`modA`, `modB`, `modC`) in `direct`, `memory`, and `extended` kernels:
+
+```c
+.post {
+  .pe0 = pe0 + pe1;
+  .pe1 = (pe0 - pe1 + 1) >> 1;
+  .clamp = 8;
+}
+```
+
+| Field | Accepted values | Effect |
+|---|---|---|
+| `.pe0` .. `.pe3` | `peN`, `pe0 + pe1`, `pe0 - pe1`, `pe2 + pe3`, `pe2 - pe3`, `pe0 + pe1 + pe2 + pe3` | bypass, pair butterfly (optional `+ 1` and/or `>> 1`), or 4-PE global sum |
+| `.clamp`, `.uclamp` | `1` to `24` | signed or unsigned clamp width |
+| `.bias` | `0` to `3` | bias code for modifier C |
+| `.hold0`, `.hold1` | `true` or `false` | hold flag for pair unit 0 (`pe0`/`pe1`) or unit 1 (`pe2`/`pe3`) |
+| `.delay0` .. `.delay3` | `true` or `false` | per-PE delay enable in modifier C |
+| `.rawA`, `.rawB`, `.rawC` | constant 32-bit number | overrides `modA`, `modB`, or `modC` directly |
 
 ### 3.4.2 Raw registers (`.regs`)
 
