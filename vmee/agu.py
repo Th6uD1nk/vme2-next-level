@@ -2,7 +2,7 @@ from math import lcm
 
 from vmee.fu import signed32
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, TOP_OFFSET
-from vmee.registers import END_TOKEN, RING_TOKEN, SYNC_MINIMUM, agu_view, routing_view
+from vmee.registers import END_TOKEN, FORMAT0_HOLD_ZERO, FORMAT0_REVERSE_INNER, RING_TOKEN, SYNC_MINIMUM, agu_view, routing_view
 
 
 HALF_WORDS = BUFFER_WORDS // 2
@@ -13,7 +13,51 @@ def mode4_offsets(view):
   return [view["offset"] + i * step for i in range(view["elements"])]
 
 
-AGU_MODES = {4: mode4_offsets, 2: mode4_offsets}
+def masked_agu_offsets(view, warn=lambda message: None):
+  effective = view["effective_mode"]
+  use_count, use_inner0, use_inner1 = view["use_count"], view["use_inner0"], view["use_inner1"]
+  c_step = view["parent_step"] & (BUFFER_WORDS - 1)
+  c_lim = view["parent_count"]
+  if effective == 4:
+    if c_step == 0 and c_lim > 0:
+      warn(f"mode {view['mode']:#x} with COUNT step 0 and limit {c_lim} can stall on PSP hardware")
+    elif c_step > 0 and (c_step & 1) == 0 and (c_lim & 1) == 1:
+      warn(f"mode {view['mode']:#x} with even COUNT step {c_step} and odd limit {c_lim} can stall on PSP hardware")
+    return mode4_offsets(view)
+  i0_step, i0_lim = view["inner_count"], view["inner_step"]
+  i1_step, i1_lim = view["inner1_hi"], view["inner1_lo"]
+  if view["hold_zero"] and effective == 2:
+    return [view["offset"]] * (c_lim + 1)
+  if effective == 6 and view["repeat"] and view["reverse_inner"] and i0_lim >= 0:
+    period = i0_lim + 1
+    blocks = (c_lim // period) + 1
+    offsets = []
+    for k in range(c_lim + 1):
+      b = k // period
+      r = k % period
+      if view["reverse"]:
+        b = (blocks - 1) - b
+        r = (period - 1) - r
+      else:
+        b = b
+      idx = b * c_step + r * i0_step
+      offsets.append(view["offset"] + idx)
+    return offsets
+  total = c_lim + 1
+  offsets = []
+  for k in range(total):
+    idx = 0
+    if use_count:
+      idx += (k * c_step) % (c_lim + 1)
+    if use_inner0:
+      idx += (k * i0_step) % (i0_lim + 1)
+    if use_inner1:
+      idx += (k * i1_step) % (i1_lim + 1)
+    offsets.append(view["offset"] + idx)
+  return offsets
+
+
+AGU_MODES = {m: (mode4_offsets if m == 4 else masked_agu_offsets) for m in range(16)}
 
 
 def write_agu(registers, bank, half=0):
@@ -84,7 +128,8 @@ def half_read_view(registers, kind, buffer, route):
       return None
     raise ValueError(f"the {kind} AGU of pe{driver}, that drives {kind}{buffer}, is not enabled")
   label = f"the {kind} AGU of pe{driver}"
-  if view["bubbles"] or view["format0_other"] or view["format1"]:
+  allowed_f0 = view["format0_other"] & ~(FORMAT0_HOLD_ZERO | FORMAT0_REVERSE_INNER)
+  if view["bubbles"] or allowed_f0 or view["format1"]:
     raise ValueError(f"the formats {view['format0']:#x}, {view['format1']:#x} of {label} are not modeled (modeled: 0 and {RING_TOKEN:#x} for the first, 0 for the second)")
   return label, view
 
@@ -160,16 +205,21 @@ def stream_offsets(registers, kind, buffer, warn=lambda message: None):
   first = group + buffer * BUFFER_WORDS
   if view["mode"] == 2:
     offsets = mode2_offsets(view, label, warn)
-  elif ring_active(view):
+  elif ring_active(view) and not view["reverse_inner"]:
     if view["mode"] not in AGU_MODES:
       raise ValueError(f"the mode {view['mode']} of {label} is not modeled with the ring (modeled: {', '.join(str(mode) for mode in AGU_MODES)})")
     if view["reverse"]:
       raise ValueError(f"{label} reverses the order with the ring, not modeled")
     offsets = ring_offsets(view)
   elif view["mode"] in AGU_MODES:
-    offsets = AGU_MODES[view["mode"]](view)
-    if view["reverse"]:
-      offsets = offsets[::-1]
+    if view["mode"] == 4:
+      offsets = AGU_MODES[4](view)
+      if view["reverse"]:
+        offsets = offsets[::-1]
+    else:
+      offsets = masked_agu_offsets(view, warn)
+      if view["reverse"] and not (view["effective_mode"] == 6 and view["repeat"] and view["reverse_inner"]):
+        offsets = offsets[::-1]
   else:
     raise ValueError(f"the mode {view['mode']} of {label} is not modeled (modeled: {', '.join(str(mode) for mode in AGU_MODES)})")
   routes = routing_view(registers, kind)
