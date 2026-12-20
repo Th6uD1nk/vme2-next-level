@@ -73,6 +73,16 @@ class ModifierCompilerTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, "width must be a number from 1 to 24"):
       compile_kernel("  .post { .clamp = 25; }")
 
+  def test_regs_raw_modifiers(self):
+    out = compile_kernel(
+      "  Agu t = { count: 7 };\n"
+      "  .pe0 { .top = t; .spad = top0; }\n"
+      "  .regs { .icn { .modA = 0x00000055; .modB = 0x00000800; .modC = 0x20000400; } }"
+    )
+    self.assertIn("vme_mod(A, 0x00000055);", out)
+    self.assertIn("vme_mod(B, 0x00000800);", out)
+    self.assertIn("vme_mod(C, 0x20000400);", out)
+
 
 if __name__ == "__main__":
   unittest.main()

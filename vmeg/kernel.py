@@ -838,6 +838,8 @@ def emit_statement(statement, env, lines, state):
       if name == "swen":
         target["secondary"] = {pe for pe in range(4) if value[1] >> (3 - pe) & 1}
         target["swen_raw"] = True
+      elif name in ("modA", "modB", "modC"):
+        lines.append(f"vme_mod({name[3]}, 0x{value[1]:08x});")
       else:
         target["routing"][name] = [value[1] >> 4 * n & 0xf for n in range(8)]
         target["routing_regs"].add(name)
