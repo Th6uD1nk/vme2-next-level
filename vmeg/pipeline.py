@@ -681,6 +681,15 @@ def pipeline_fullrange_write(exports_alloc):
   return low + high
 
 
+def emit_pipeline_modifier(pass_rec, ps):
+  mod_a = pass_rec.get("modA", 0)
+  mod_b = pass_rec.get("modB", 0)
+  mod_c = pass_rec.get("modC", 0)
+  for name, val in (("A", mod_a), ("B", mod_b), ("C", mod_c)):
+    if val:
+      ps["lines"].append(f"vme_mod({name}, 0x{val:08x});")
+
+
 def build_pipeline_pass(pass_rec, alloc, load_offsets, count, state=None, line=1):
   root = new_state(pipeline=True) if state is None else state
   ps = new_pass_state(0)
@@ -705,6 +714,7 @@ def build_pipeline_pass(pass_rec, alloc, load_offsets, count, state=None, line=1
   for slot, nibbles in ps["routing"].items():
     ps["lines"].append(f"vme_icn({ROUTING_NAMES[slot]}, 0x{sum(nibble << 4 * i for i, nibble in enumerate(nibbles)):08x});")
   ps["lines"].append(f"vme_icn(SWEN, fu_on(0b{swen_mask(ps['secondary']):04b}));")
+  emit_pipeline_modifier(pass_rec, ps)
   return ps
 
 
