@@ -375,7 +375,8 @@ def generate_agu(target, params, env, pass_state, at, line, mode=4):
   ]
   if "inner0" in values:
     inner = values["inner0"]
-    lines.append(f"vme_pe{pe}(agu_{agu}(INNER_0), agu_step({inner['step']}), {inner['count']});" if two else f"vme_pe{pe}(agu_{agu}(INNER_0), {inner['count']} << 16, {inner['step']});")
+    swap_inner0 = mode in (2, 3, 6, 7, 9, 10, 11, 12, 13, 14, 15)
+    lines.append(f"vme_pe{pe}(agu_{agu}(INNER_0), agu_step({inner['step']}), {inner['count']});" if swap_inner0 else f"vme_pe{pe}(agu_{agu}(INNER_0), {inner['count']} << 16, {inner['step']});")
   if "inner1" in values:
     inner1 = values["inner1"]
     lines.append(f"vme_pe{pe}(agu_{agu}(INNER_1), {inner1['count']} << 16, {inner1['step']});")
