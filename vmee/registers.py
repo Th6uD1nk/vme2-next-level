@@ -6,6 +6,9 @@ FU_OPERAND_REGISTERS = {"primary": 8, "secondary": 16}
 MUX_FRONT_SHIFT = 27
 MUX_BACK_SHIFT = 22
 SWEN_REGISTER = 27
+MODIFIER_A_REGISTER = 24
+MODIFIER_B_REGISTER = 25
+MODIFIER_C_REGISTER = 26
 RING_TOKEN = 0x20000
 FORMAT0_BUBBLES_MASK = 0xfff
 FORMAT0_REVERSE = 1 << 28
@@ -124,4 +127,50 @@ def decode_fu(register):
     "sat": register >> 7 & 0x1f,
     "round": register >> 6 & 1,
     "k": register & 0x3f,
+  }
+
+
+def decode_modifier_unit(value):
+  return {
+    "sub_odd": bool(value & (1 << 8)),
+    "sub_even": bool(value & (1 << 11)),
+    "bypass": bool(value & (1 << 15)),
+    "add_one": bool(value & (1 << 16)),
+    "post_shift": bool(value & (1 << 17)),
+    "clamp_width": (value >> 18) & 0x1f,
+    "clamp_unsigned": bool(value & (1 << 24)),
+    "hold": bool(value & (1 << 29)),
+    "pre_bias": (value >> 30) & 0x3,
+  }
+
+
+def decode_modifier_routes(value):
+  return [(value >> (6 - 2 * pe)) & 0x3 for pe in range(4)]
+
+
+def decode_modifier_c(value):
+  return {
+    "delay_pe2": bool(value & (1 << 0)),
+    "delay_pe3": bool(value & (1 << 1)),
+    "delay_pe0": bool(value & (1 << 2)),
+    "delay_pe1": bool(value & (1 << 3)),
+    "select_unit0": bool(value & (1 << 13)),
+    "bias": (value >> 14) & 0x3,
+    "clamp_width": (value >> 18) & 0x1f,
+    "clamp_unsigned": bool(value & (1 << 24)),
+    "unit1_nodelay": bool(value & (1 << 28)),
+    "unit0_nodelay": bool(value & (1 << 29)),
+  }
+
+
+def modifiers_view(registers):
+  mod_a = registers[MODIFIER_A_REGISTER]
+  mod_b = registers[MODIFIER_B_REGISTER]
+  mod_c = registers[MODIFIER_C_REGISTER]
+  return {
+    "routes": decode_modifier_routes(mod_a),
+    "unit0": decode_modifier_unit(mod_a),
+    "unit1": decode_modifier_unit(mod_b),
+    "c": decode_modifier_c(mod_c),
+    "active": bool(mod_a or mod_b or mod_c),
   }
