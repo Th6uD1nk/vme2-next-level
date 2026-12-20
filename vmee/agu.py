@@ -2,7 +2,7 @@ from math import lcm
 
 from vmee.fu import signed32
 from vmee.memory import BASE_OFFSET, BUFFER_WORDS, TOP_OFFSET
-from vmee.registers import END_TOKEN, FORMAT0_HOLD_ZERO, FORMAT0_REVERSE_INNER, RING_TOKEN, SYNC_MINIMUM, agu_view, routing_view
+from vmee.registers import END_TOKEN, FORMAT0_HOLD_ZERO, FORMAT0_REVERSE_INNER, RING_TOKEN, SKEW_REGISTER, SYNC_MINIMUM, agu_view, decode_skew, routing_view
 
 
 HALF_WORDS = BUFFER_WORDS // 2
@@ -294,6 +294,15 @@ def stream_cyc(registers, kind, buffer):
 def stream_at(emulator, kind, buffer, cycle, cache, synced=None):
   if cycle < 0:
     raise ValueError(f"cycle {cycle} is before the start of the run")
+  skew_val = emulator.active[SKEW_REGISTER]
+  if skew_val and kind in ("top", "base") and 0 <= buffer <= 3:
+    slot = decode_skew(skew_val)[kind]["slots"][buffer]
+    if slot["broadcast"]:
+      buffer = slot["src"]
+      delay = slot["delay"]
+      if cycle < delay:
+        return signed32(getattr(emulator, "last_reads", {}).get((kind, buffer), 0))
+      cycle -= delay
   key = (kind, buffer)
   if key not in cache:
     offsets = stream_offsets(emulator.active, kind, buffer, emulator.warn)
