@@ -10,6 +10,7 @@
 - [1.4 --list](#14---list)
 - [1.5 --ops](#15---ops)
 - [1.6 --compat](#16---compat)
+- [1.6.1 --no-cache](#161---no-cache)
 - [1.7 CMake](#17-cmake)
 - [1.8 Errors](#18-errors)
 
@@ -182,6 +183,20 @@ python3 vmegc.py --compat fat main.vmeg.cpp
 - `fat` is the only model accepted. Currently not supported: another model.
 - `--compat` goes with the files to translate. `--ops` goes alone ([1.5](#15---ops)).
 
+### 1.6.1 --no-cache
+
+```
+python3 vmegc.py --no-cache main.vmeg.cpp
+```
+
+By default, `vmegc` caches each compiled kernel in a per-output cache file (`*.vmegcache.json`) and prints its status live as translation runs (`compiling...`, `cached`, or `transpiled`).
+
+**Rules:**
+
+- Unchanged kernels are reused from cache when their source, `--compat` mode, and options match.
+- Successful kernels are saved to cache even if another kernel in the same file fails.
+- `--no-cache` ignores and bypasses the cache, compiling every kernel from scratch.
+
 ## 1.7 CMake
 
 `cmake/vmegc.cmake` runs `vmegc` as a step of the build.
@@ -219,6 +234,7 @@ cmake -DVMEGC_COMPAT=fat ..
 - `VMEGC_COMPAT=fat` runs `vmegc` with `--compat fat` on all the files of the build. Empty by default: every opcode can be chosen.
 - The files are generated again when `VMEGC_COMPAT` changes.
 - `VMEGC_COMPAT` is `fat` or empty: CMake stops with another value.
+- To disable the per-kernel cache from CMake, pass `-DVMEGC_NO_CACHE=ON` (`OFF` by default). Cache files are also removed by CMake's clean target.
 
 The `samples` folder has a `CMakeLists.txt` for each sample.
 
