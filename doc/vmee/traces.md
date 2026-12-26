@@ -79,4 +79,4 @@ The errors are printed as `file: line N: message`, with the exit code 1. `N` is 
 | [2.1](#21-the-trace-file) | `unknown event 'X' (W, M)` | a line that does not start with `W` or `M` |
 | [2.1](#21-the-trace-file) | `address 0x1000 is not mapped` | a `W` at an address that is in none of the three zones |
 
-The errors found while an event is played, such as a word of the scratchpad that does not exist, start with `line N:` too. They are described with the part of the VME they come from ([Memories](memories.md), [The DMAC](dmac.md), [Datapath registers](registers.md)).
+The errors found while an event is played, such as a word of the scratchpad that does not exist, start with `line N:` too.
