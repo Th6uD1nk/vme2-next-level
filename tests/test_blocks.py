@@ -653,6 +653,24 @@ class EmulateBlockTest(unittest.TestCase):
     self.assertLess(body.index("one();"), body.index("b();"))
     self.assertLess(body.index("two();"), body.index("after();"))
 
+  def test_identical_transfer_helpers_are_deduplicated(self):
+    text = (
+      "volatile Buffer a[4], b[4];\n"
+      ".kernel k direct {\n"
+      "  Transfer ta = { memory: a, count: 3 };\n"
+      "  Transfer tb = { memory: b, count: 3 };\n"
+      "  .load { .transfer = ta; .scope = global; .offsets { .top0 = 0; } }\n"
+      "  .load { .transfer = tb; .scope = global; .offsets { .base1 = 0; } }\n"
+      "}\n"
+      "@kernel k config | exec\n"
+      "void f(void) {}\n"
+    )
+    out = render(text, find_blocks(text), "t.vmeg.c")
+    self.assertEqual(out.count("static inline void kTaLoad("), 1)
+    self.assertNotIn("static inline void kTbLoad(", out)
+    self.assertIn("kTaLoad(a, VME_TOP_BUFF0_WOFF);", out)
+    self.assertIn("kTaLoad(b, VME_BASE_BUFF1_WOFF);", out)
+
 
 if __name__ == "__main__":
   unittest.main()
