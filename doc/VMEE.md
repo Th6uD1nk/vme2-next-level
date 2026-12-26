@@ -32,15 +32,7 @@ vmee --run add-test main.vmeg.cpp
 | 1 | [Running vmee](#1-running-vmee) | `--run`, several files, the window of the buffers, `--trace`, `--compat`, `--use` |
 | 2 | [Traces](#2-traces) | the trace file, the lines `W` and `M` |
 | 3 | [Running on the PSP with vmeh](#3-running-on-the-psp-with-vmeh) | the build, the kernels, `config.txt`, `log.txt`, `vmegt`, the comparison with vmee |
-| 4 | [Memories](#4-memories) | the scratchpad, the stagings, the RAM |
-| 5 | [The DMAC](#5-the-dmac) | the registers, the context, the transfers |
-| 6 | [Datapath registers](#6-datapath-registers) | the 106 registers and the trigger |
-| 7 | [The AGUs](#7-the-agus) | the modes, the registers, the read and write AGUs |
-| 8 | [Routing](#8-routing) | the interconnect registers |
-| 9 | [The FUs](#9-the-fus) | the register of a FU, the opcodes, the saturation |
-| 10 | [The pipeline](#10-the-pipeline) | the cycles from the buffers to the scratchpad |
-| 11 | [A run seen from the program](#11-a-run-seen-from-the-program) | the steps of a program, from the enable to the disable |
-| 12 | [Errors](#12-errors) | where the messages of vmee are listed, by page |
+| 4 | [Supported features](#4-supported-features) | what `vmee` emulates from a user perspective |
 
 ## 1. Running vmee
 
@@ -54,38 +46,14 @@ Details: [Traces](vmee/traces.md)
 
 Details: [Running on the PSP with vmeh](vmee/vmeh.md) · [Running on the PSP with vmegt](vmee/vmegt.md)
 
-## 4. Memories
+## 4. Supported features
 
-Details: [Memories](vmee/memories.md)
+| Area | Emulated features |
+|---|---|
+| Kernels | `direct`, `memory`, `extended`, `pipeline` (including `.mode = full;`) |
+| Transfers | `Transfer`, `Transfer(Words)`, `Transfer(Halves)`, `Transfer(Bytes)` |
+| AGUs | `Agu(0)` to `Agu(15)` with `inner0`, `inner1`, `reverse`, `reverseInner`, `repeat`, `bitrev`, `modulo`, `decim`, `lastOnly`, `cyc`, `bubbles`, `sync` |
+| Output modifiers | `.post` and raw `modA`, `modB`, `modC` (bypass, pair/global butterfly, shift, signed/unsigned clamp, bias, hold, delay) |
+| Interconnect | `xpcr` (read unpack `0..7` and write pack) and `skew` (stream broadcast with `1..4` cycle delay) |
 
-## 5. The DMAC
-
-Details: [The DMAC](vmee/dmac.md)
-
-## 6. Datapath registers
-
-Details: [Datapath registers](vmee/registers.md)
-
-## 7. The AGUs
-
-Details: [The AGUs](vmee/agu.md)
-
-## 8. Routing
-
-Details: [Routing](vmee/routing.md)
-
-## 9. The FUs
-
-Details: [The FUs](vmee/fu.md)
-
-## 10. The pipeline
-
-Details: [The pipeline](vmee/pipeline.md)
-
-## 11. A run seen from the program
-
-Details: [A run seen from the program](vmee/run.md)
-
-## 12. Errors
-
-Details: [Errors](vmee/errors.md)
+Known stalling AGU configurations (for example `step: 0` in `Agu(2)` or an even `step` with an odd `count` in `Agu(4)`) are flagged by `vmee`.
