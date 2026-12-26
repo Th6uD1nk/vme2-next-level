@@ -922,3 +922,13 @@ class ReadAguCycTest(unittest.TestCase):
     self.assertIn("vme_pe0(agu_write(MODE), VME_DEF_MODE, vme_cyc(9));", out_s)
     self.assertIn("vme_icn(SWEN, fu_on(0b1000));", out_s)
 
+  def test_warn_on_ignored_shift_k(self):
+    bad = ".kernel k direct {\n  .pe0 { .top = { count: 3 }; .write = { count: 3 }; .spad = (top0 & 0xff) >> 2; }\n}\n"
+    warnings = []
+    generate(bad, find_blocks(bad)[0], warnings)
+    self.assertTrue(any("the shift k=2 is ignored" in msg for _, msg in warnings), warnings)
+    ok = ".kernel k direct {\n  .pe0 { .top = { count: 3 }; .write = { count: 3 }; .spad = (top0 + top0) >> 2; }\n}\n"
+    warnings_ok = []
+    generate(ok, find_blocks(ok)[0], warnings_ok)
+    self.assertFalse(any("is ignored" in msg for _, msg in warnings_ok), warnings_ok)
+
