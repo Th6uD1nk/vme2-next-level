@@ -173,6 +173,8 @@ def flatten(expr, stagings, compat, limit=3):
       check_arguments(name, args)
       return table_operation(FUNCTIONS[name], name, args, stagings, compat, limit)
     raise ValueError(f"unknown operation '{name}' ({', '.join(['sat', 'round', *FUNCTIONS])})")
+  if kind == "neg":
+    return table_operation("neg_ofb", "neg", [("num", 0), expr[1]], stagings, compat, limit)
   if kind == "not":
     found = choose_opcode(expr, compat)
     if found is None:

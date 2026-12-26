@@ -599,6 +599,7 @@ OPERATIONS = {
   "xnor": {
     "opcode": 0x0e8,
     "pattern": "~(a ^ b)",
+    "aliases": ("~a ^ b",),
     "arguments": (("a", "operand"), ("b", "operand")),
     "registers": {},
     "code": "fu_code(0x0e8)",
