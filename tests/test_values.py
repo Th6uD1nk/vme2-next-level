@@ -932,3 +932,12 @@ class ReadAguCycTest(unittest.TestCase):
     generate(ok, find_blocks(ok)[0], warnings_ok)
     self.assertFalse(any("is ignored" in msg for _, msg in warnings_ok), warnings_ok)
 
+  def test_unary_minus_and_xnor_alias(self):
+    neg = ".kernel k direct {\n  .pe0 { .top = { count: 3 }; .write = { count: 3 }; .spad = -top0; }\n}\n"
+    out_neg = generate(neg, find_blocks(neg)[0])
+    self.assertIn("fu_code(OP_NEG_OFB)", out_neg)
+    self.assertIn("vme_pe0(fu_reg(PRIMARY, B), 0);", out_neg)
+    xnor = ".kernel k direct {\n  .pe0 { .top = { count: 3 }; .base = { count: 3 }; .write = { count: 3 }; .spad = ~top0 ^ base0; }\n}\n"
+    out_xnor = generate(xnor, find_blocks(xnor)[0])
+    self.assertIn("fu_code(0x0e8)", out_xnor)
+
