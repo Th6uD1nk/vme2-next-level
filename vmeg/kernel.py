@@ -711,7 +711,7 @@ def place(state, lines, pe, operations, line, pass_state=None):
   used = target["fus"].get(pe, 0)
   depths = staging_depths(state, target["pe_offset"] >> 2)
   logical = target["pe_offset"] + pe
-  depth = 0
+  depth = target["depths"].get(pe, 0) if used else 0
   if used + len(operations) > 2:
     raise ValueError(f"a pe holds two operations at most, this pe needs {used + len(operations)}")
   for operation in operations:
