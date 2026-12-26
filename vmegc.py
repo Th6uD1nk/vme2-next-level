@@ -6,7 +6,7 @@ import time
 
 from vmeg.blocks import find_blocks, kernel_name
 from vmeg.cache import cache_path, compiler_tag, kernel_hash, load_cache, save_cache
-from vmeg.host import BUFFER_TYPE, is_pointer, build_only, call_edits, check_buffers, check_decorators, check_local_sources, check_params, params_by_kernel, definition_edits, line_indent, memories_by_kernel, memory_edits, on_process_edit, passthrough
+from vmeg.host import BUFFER_TYPE, is_pointer, build_only, call_edits, canonical_transfer_helpers, check_buffers, check_decorators, check_local_sources, check_params, params_by_kernel, definition_edits, line_indent, memories_by_kernel, memory_edits, on_process_edit, passthrough
 from vmeg.kernel import block_statement_records, build_kernel, declare_struct_types, generate
 from vmeg.listing import kernel_operation_lines
 from vmeg.vmecalls import finish_calls
@@ -148,6 +148,7 @@ def translate(text, blocks, path, registry=None, warnings=None, compat=None, cac
   check_params(text, blocks, assigned, registry)
   memories = memories_by_kernel(text, blocks, call_memories, registry)
   check_local_sources(text, blocks, registry, path, per_block)
+  canonical_transfer_helpers(registry, per_block)
   calls, started = call_edits(text, blocks, quoted, {on_process[0]} if on_process else set(), registry, assigned, memories)
   edits = []
   declarations = declare_struct_types(text, blocks) + needed_externs(registry, path) + needed_prototypes(registry, path)

@@ -531,6 +531,31 @@ def block_owners(text, blocks):
   return owners
 
 
+def canonical_transfer_helpers(registry, per_block):
+  by_sig = {}
+  records = [
+    record
+    for entries in registry["kernels"].values()
+    for record in entries[0]["loads"] + entries[0]["stores"]
+  ]
+  for entries in per_block.values():
+    records.extend(entries)
+  for record in records:
+    func = record.get("function")
+    definition = record.get("definition")
+    if not func or not definition or "(" not in definition:
+      continue
+    sig = definition[definition.index("("):]
+    canonical = by_sig.get(sig)
+    if canonical is None:
+      by_sig[sig] = func
+      continue
+    if canonical != func:
+      record["function"] = canonical
+      if record.get("calls"):
+        record["calls"] = [call.replace(f"{func}(", f"{canonical}(") for call in record["calls"]]
+
+
 def definition_edits(text, blocks, quoted, registry, per_block):
   edits = []
   seen = set()
