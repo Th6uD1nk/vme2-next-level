@@ -197,7 +197,7 @@ def flatten(expr, stagings, compat, limit=3):
       operations[-1]["shift"] = amount if expr[1] == ">>" else (64 - amount) % 64
       return operations
     if expr[1] not in OPERATORS:
-      raise ValueError(f"unsupported operator '{expr[1]}' ({', '.join([*OPERATORS, '>>', '<<'])})")
+      raise ValueError(f"unsupported operator '{expr[1]}' ({', '.join(OPERATORS)})")
     found = choose_opcode(expr, compat)
     if found is None:
       raise ValueError("no opcode covers this expression")
