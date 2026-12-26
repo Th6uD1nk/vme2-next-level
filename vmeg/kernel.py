@@ -752,6 +752,8 @@ def place(state, lines, pe, operations, line, pass_state=None):
     depth = in_depth + 1
     sat = "" if operation["sat"] is None else f", fu_sat({operation['sat']})"
     if operation.get("shift"):
+      if not encoding.get("k_shift") and "shift" not in encoding:
+        warn(state, line, f"the shift k={operation['shift']} is ignored by {operation['kind']} (0x{encoding['opcode']:03x})")
       sat += f", {operation['shift']}"
     if operation.get("round"):
       sat += ", (1 << 6)"
