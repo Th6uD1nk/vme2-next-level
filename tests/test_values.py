@@ -382,16 +382,25 @@ def int_lines(body, head=""):
 
 class IntArrayTest(unittest.TestCase):
   def test_an_array_with_initializers_configures_an_agu(self):
-    lines = int_lines("  Int a[2] = { 5, 10 };\n  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }")
-    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 5);", lines)
+    lines = int_lines("  Int a[2] = { 4, 10 };\n  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }")
+    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 4);", lines)
 
   def test_an_array_can_be_declared_in_declare_block(self):
-    lines = int_lines("  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }", "@declare { Int a[2] = { 5, 10 }; }\n")
-    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 5);", lines)
+    lines = int_lines("  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }", "@declare { Int a[2] = { 4, 10 }; }\n")
+    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 4);", lines)
 
   def test_elements_can_be_assigned_and_used_in_expressions(self):
-    lines = int_lines("  Int a[2];\n  a[0] = 5;\n  a[1] = a[0] + 5;\n  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }")
-    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 5);", lines)
+    lines = int_lines("  Int a[2];\n  a[0] = 4;\n  a[1] = a[0] + 6;\n  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }")
+    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(0xa), 4);", lines)
+
+  def test_secondary_fu_read_agu_cyc_auto_keeps_primary_depth(self):
+    lines = int_lines(
+      "  Staging s0, s1;\n"
+      "  Agu r0 = { count: 3 }, r1 = { count: 3, cyc: auto }, w = { count: 3, cyc: auto };\n"
+      "  .pe0 { .top = r0; s0 = top0 + top0; }\n"
+      "  .pe1 { .top = r1; .write = w; s1 = s0 + s0; .spad = s1 + top1; }"
+    )
+    self.assertTrue(any("agu_top(MODE), VME_DEF_MODE, vme_cyc(6)" in line for line in lines), lines)
 
   def test_elements_can_be_populated_in_a_loop(self):
     lines = int_lines("  Int a[2];\n  for n in 0..1 { a[n] = (n + 1) * 4; }\n  Agu t = { count: a[0], step: a[1] };\n  Agu w = { count: 3 };\n  .pe0 { .top = t; .write = w; .spad = top0 + top0; }")

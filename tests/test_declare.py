@@ -41,10 +41,10 @@ class DeclareTest(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
           translated(text)
         self.assertEqual(str(ctx.exception), message)
-    shared = "@declare { Int stride = 8; Agu top = { count: 3, step: stride }; }\n.kernel a direct {\n  .pe0 { .top = top; .spad = top0 + top0; }\n}\n.kernel b direct {\n  .pe2 { .top = top; .spad = top2 + top2; }\n}\n@kernel a config | exec\nvoid fa(void) {}\n@kernel b config | exec\nvoid fb(void) {}\n"
+    shared = "@declare { Int stride = 8; Agu top = { count: 4, step: stride }; }\n.kernel a direct {\n  .pe0 { .top = top; .spad = top0 + top0; }\n}\n.kernel b direct {\n  .pe2 { .top = top; .spad = top2 + top2; }\n}\n@kernel a config | exec\nvoid fa(void) {}\n@kernel b config | exec\nvoid fb(void) {}\n"
     out = code(shared)
-    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(8), 3);", out)
-    self.assertIn("vme_pe2(agu_top(COUNT), agu_step(8), 3);", out)
+    self.assertIn("vme_pe0(agu_top(COUNT), agu_step(8), 4);", out)
+    self.assertIn("vme_pe2(agu_top(COUNT), agu_step(8), 4);", out)
     staging = "@declare { Staging x; Agu top = { count: 3 }, write = { count: 3, cyc: auto }; }\n.kernel a direct {\n  .pe0 { .top = top; .write = write; x = top0 + top0; .spad = x + top0; }\n}\n.kernel b direct {\n  .pe2 { .top = top; .write = write; x = top2 + top2; .spad = x + top2; }\n}\n@kernel a config | exec\nvoid fa(void) {}\n@kernel b config | exec\nvoid fb(void) {}\n"
     out = code(staging)
     self.assertIn("vme_mux(STAGING_0, TOP_0)", out)
