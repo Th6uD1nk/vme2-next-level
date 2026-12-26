@@ -51,6 +51,18 @@ class AguModesCompilerTest(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, "modulo is only supported in Agu\\(12\\)"):
       compile_kernel("  Agu(4) t = { count: 15, modulo: 8 };\n  .pe0 { .top = t; .spad = top0 + top0; }")
 
+  def test_agu_8c_slow_warnings(self):
+    for extra, expected in (("", "modulo 0"), (", modulo: 1", "modulo 1"), (", modulo: 3", "modulo 3"), (", modulo: 5", "modulo 5")):
+      with self.subTest(extra=extra):
+        warnings = []
+        src = f".kernel k direct {{\n  Agu(12) t = {{ count: 59, step: 5{extra} }};\n  .pe0 {{ .top = t; .spad = top0 + top0; }}\n}}\n"
+        generate(src, find_blocks(src)[0], warnings)
+        self.assertTrue(any("AGU-8C-SLOW" in msg and expected in msg for _, msg in warnings), warnings)
+    warnings_ok = []
+    src_ok = ".kernel k direct {\n  Agu(12) t = { count: 59, step: 5, modulo: 4 };\n  .pe0 { .top = t; .spad = top0 + top0; }\n}\n"
+    generate(src_ok, find_blocks(src_ok)[0], warnings_ok)
+    self.assertFalse(any("AGU-8C-SLOW" in msg for _, msg in warnings_ok), warnings_ok)
+
 
 if __name__ == "__main__":
   unittest.main()
