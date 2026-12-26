@@ -286,7 +286,7 @@ def format_agu_offset(folded, pe, agu):
   return f"{text if folded[0] != 'name' else '(' + text + ')'} & 0xffff"
 
 
-def generate_agu(target, params, env, pass_state, at, line, mode=4):
+def generate_agu(target, params, env, pass_state, at, line, mode=4, root=None):
   pe = target_pe(target, env)
   label = pass_state["pe_offset"] + pe
   agu = target[2]
@@ -357,6 +357,9 @@ def generate_agu(target, params, env, pass_state, at, line, mode=4):
       raise ValueError(f"pe{label}.{agu}: step 0 in Agu(2) stalls on PSP hardware")
   if mode == 0xc and raw_count and raw_count[0] == "num" and raw_count[1] == 1023 and values.get("modulo") == 0x20:
     raise ValueError(f"pe{label}.{agu}: Agu(12) with count 1023 and modulo 32 stalls on PSP hardware")
+  if mode == 0xc and root is not None and values.get("modulo") in (None, 1, 3, 5):
+    mod_val = 0 if values.get("modulo") is None else values["modulo"]
+    warn(root, line, f"pe{label}.{agu}: Agu(12) with modulo {mod_val} matches slow or stalling PSP hardware behavior (AGU-8C-SLOW)")
   two = mode == 2
   mode_arg = "VME_DEF_MODE" if mode == 4 else f"agu_mode({mode})"
   cyc_part = f", vme_cyc({values['cyc']})" if "cyc" in values else ""
@@ -1017,7 +1020,7 @@ def emit_statement(statement, env, lines, state):
     owner = (pe >> 2, slot)
     if owner not in variable["owners"]:
       variable["owners"][owner] = phys
-      target["lines"].extend(generate_agu(("target", ("num", phys), slot), variable["params"], env, target, len(target["lines"]), statement[-1], variable["mode"]))
+      target["lines"].extend(generate_agu(("target", ("num", phys), slot), variable["params"], env, target, len(target["lines"]), statement[-1], variable["mode"], root=state))
     if any(key == "cyc" and has_auto(value) for key, value in variable["params"][1]):
       target["sharers"].setdefault(ref, []).append((slot, phys, statement[-1]))
     if slot == "write":
