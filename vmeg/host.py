@@ -531,6 +531,17 @@ def block_owners(text, blocks):
   return owners
 
 
+def referenced_names(text, blocks):
+  parts = []
+  pos = 0
+  for block in blocks:
+    if block[0] in ("kernel", "declare"):
+      parts.append(text[pos:block[1]])
+      pos = block[3]
+  parts.append(text[pos:])
+  return {value for kind, value, _, _ in tokens("".join(parts)) if kind == "ident"}
+
+
 def canonical_transfer_helpers(text, blocks, registry, per_block):
   by_sig = {}
   records = []
@@ -546,6 +557,7 @@ def canonical_transfer_helpers(text, blocks, registry, per_block):
       if name in registry["kernels"]:
         records.extend(registry["kernels"][name][0]["loads"] + registry["kernels"][name][0]["stores"])
     records.extend(per_block.get(block[1], []))
+  referenced = referenced_names(text, blocks)
   for record in records:
     func = record.get("function")
     definition = record.get("definition")
@@ -556,7 +568,7 @@ def canonical_transfer_helpers(text, blocks, registry, per_block):
     if canonical is None:
       by_sig[sig] = func
       continue
-    if canonical != func:
+    if canonical != func and func not in referenced:
       record["function"] = canonical
       if record.get("calls"):
         record["calls"] = [call.replace(f"{func}(", f"{canonical}(") for call in record["calls"]]
