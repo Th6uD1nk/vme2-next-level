@@ -671,6 +671,32 @@ class EmulateBlockTest(unittest.TestCase):
     self.assertIn("kTaLoad(a, VME_TOP_BUFF0_WOFF);", out)
     self.assertIn("kTaLoad(b, VME_BASE_BUFF1_WOFF);", out)
 
+  def test_deduplicated_helpers_rewrite_block_statements_and_skip_unused_kernels(self):
+    text = (
+      "volatile Buffer u[4], a[4];\n"
+      ".kernel unused direct {\n"
+      "  Transfer tu = { memory: u, count: 3 };\n"
+      "  .load { .transfer = tu; .scope = global; .offsets { .top0 = 0; } }\n"
+      "}\n"
+      ".kernel first direct {\n"
+      "  Transfer ta = { memory: a, count: 3 };\n"
+      "  .load { .transfer = ta; .scope = global; .offsets { .top0 = 0; } }\n"
+      "}\n"
+      "void f(void) {\n"
+      "  volatile Buffer b[4];\n"
+      "  @kernel first config | exec {\n"
+      "    Transfer tb = { memory: b, count: 3 };\n"
+      "    .load { .transfer = tb; .scope = local; .offsets { .base1 = 0; } }\n"
+      "  }\n"
+      "}\n"
+    )
+    out = render(text, find_blocks(text), "t.vmeg.c")
+    self.assertNotIn("unusedTuLoad", out)
+    self.assertEqual(out.count("static inline void firstTaLoad("), 1)
+    self.assertNotIn("static inline void fTbLoad(", out)
+    self.assertIn("firstTaLoad(a, VME_TOP_BUFF0_WOFF);", out)
+    self.assertIn("firstTaLoad(b, VME_BASE_BUFF1_WOFF);", out)
+
 
 if __name__ == "__main__":
   unittest.main()
