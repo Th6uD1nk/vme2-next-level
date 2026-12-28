@@ -569,16 +569,17 @@ def slot_free(bank, half, op_id, p, used_banks, busy, consumers, base_reads, pas
   return True
 
 
-def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, op_lines):
+def _alloc_error(kernel_name, p, total_passes, op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, op_lines, full=False):
   rev_out = {oid: name for name, oid in outputs.items() if name is not None}
   def label(oid):
     ln = op_lines.get(oid)
     base = rev_out.get(oid, f"op{oid}")
     return f"{base}:L{ln}" if ln else base
-  free_h = [(b, h) for b in range(4) for h in (0, 1) if busy.get((b, h), -1) < p]
+  halves = (0,) if full else (0, 1)
+  free_h = [(b, h) for b in range(4) for h in halves if busy.get((b, h), -1) < p]
   usable = [(b, h) for b, h in free_h if b not in used_banks]
   if not free_h:
-    cause = "more than 8 scratchpad half-buffers across passes"
+    cause = "more than 4 full scratchpad banks across passes" if full else "more than 8 scratchpad half-buffers across passes"
     hint = "reduce live Slots across passes, inline cheap input ops, or split into 2 kernels"
   elif not usable:
     cause = "4-bank same-pass write conflict (all 4 base banks written in this pass)"
@@ -620,7 +621,7 @@ def assign_flow_buffers(schedule, loads=None, kernel_name=""):
       banks = [pe] + [b for b in range(4) if b != pe and b not in own] + [b for b in range(4) if b != pe and b in own]
       chosen = next(((b, h) for b in banks for h in half_order if slot_free(b, h, op_id, p, used_banks, busy, consumers, base_reads, passes, alloc)), None)
       if chosen is None:
-        raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, schedule.get("op_lines") or {}))
+        raise ValueError(_alloc_error(kernel_name, p, len(passes), op_id, reserved, used_banks, busy, last_use, consumers, base_reads, passes, alloc, outputs, schedule.get("op_lines") or {}, full=full))
       alloc[op_id] = chosen
       used_banks.add(chosen[0])
       busy[chosen] = last_use.get(op_id, p)
