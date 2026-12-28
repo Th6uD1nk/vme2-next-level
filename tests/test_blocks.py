@@ -697,6 +697,27 @@ class EmulateBlockTest(unittest.TestCase):
     self.assertIn("firstTaLoad(a, VME_TOP_BUFF0_WOFF);", out)
     self.assertIn("firstTaLoad(b, VME_BASE_BUFF1_WOFF);", out)
 
+  def test_directly_referenced_transfer_helper_is_not_deduplicated(self):
+    text = (
+      "volatile Buffer a[4], b[4], c[4];\n"
+      ".kernel k direct {\n"
+      "  Transfer ta = { memory: a, count: 3 };\n"
+      "  Transfer tb = { memory: b, count: 3 };\n"
+      "  Transfer tc = { memory: c, count: 3 };\n"
+      "  .load { .transfer = ta; .scope = global; .offsets { .top0 = 0; } }\n"
+      "  .load { .transfer = tb; .scope = global; .offsets { .base0 = 0; } }\n"
+      "  .load { .transfer = tc; .scope = global; .offsets { .base1 = 0; } }\n"
+      "}\n"
+      "@kernel k config | exec\n"
+      "void f(void) {}\n"
+      "void g(void) { kTbLoad(b, VME_BASE_BUFF0_WOFF); }\n"
+    )
+    out = render(text, find_blocks(text), "t.vmeg.c")
+    self.assertEqual(out.count("static inline void kTaLoad("), 1)
+    self.assertEqual(out.count("static inline void kTbLoad("), 1)
+    self.assertNotIn("static inline void kTcLoad(", out)
+    self.assertIn("kTaLoad(c, VME_BASE_BUFF1_WOFF);", out)
+
 
 if __name__ == "__main__":
   unittest.main()
