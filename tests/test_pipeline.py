@@ -549,6 +549,9 @@ class PipelineCodegenTest(unittest.TestCase):
     sched_full = {"count": 1500, "mode": "full", "inputs": ["TOP_0"], "output": 0, "passes": [{"pass_id": 0, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": 0, "export": 0}]}]}
     with self.assertRaisesRegex(ValueError, "exceed a 2048-word bank"):
       assign_flow_buffers(sched_full, [{"links": [("TOP_0", 1501, "600", "a", False)]}])
+    full_loads = [{"links": [(f"BASE_{b}", 1500, "", f"m{b}", False) for b in range(4)]}]
+    with self.assertRaisesRegex(ValueError, "more than 4 full scratchpad banks"):
+      assign_flow_buffers(sched_full, full_loads)
 
 
 if __name__ == "__main__":
