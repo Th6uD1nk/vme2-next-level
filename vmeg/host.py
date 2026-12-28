@@ -531,15 +531,21 @@ def block_owners(text, blocks):
   return owners
 
 
-def canonical_transfer_helpers(registry, per_block):
+def canonical_transfer_helpers(text, blocks, registry, per_block):
   by_sig = {}
-  records = [
-    record
-    for entries in registry["kernels"].values()
-    for record in entries[0]["loads"] + entries[0]["stores"]
-  ]
-  for entries in per_block.values():
-    records.extend(entries)
+  records = []
+  decorator_ends = [block[3] for block in blocks if block[0] == "decorator"]
+  for block in blocks:
+    if block[0] not in ("decorator", "kernel-block"):
+      continue
+    if block[0] == "kernel-block":
+      floor = max([end for end in decorator_ends if end <= block[1]], default=0)
+      if function_start(text, block[1], floor) is None:
+        continue
+    for name, _ in decorator_calls(text, block):
+      if name in registry["kernels"]:
+        records.extend(registry["kernels"][name][0]["loads"] + registry["kernels"][name][0]["stores"])
+    records.extend(per_block.get(block[1], []))
   for record in records:
     func = record.get("function")
     definition = record.get("definition")

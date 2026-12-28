@@ -142,13 +142,13 @@ def translate(text, blocks, path, registry=None, warnings=None, compat=None, cac
     if dirty and cache_file:
       save_cache(cache_file, cache)
   records, per_block, call_params, call_memories = block_statement_records(text, blocks)
+  canonical_transfer_helpers(text, blocks, registry, per_block)
   codes = [statement_code(text, block, records[block[1]]) if block[0] == "block-statement" else f"{line_indent(text, block[1])}  {code}" if block[0] == "kernel-block-end" and code else indented(text, block, code) if block[0] == "declare" else code for block, code in zip(blocks, closing_codes(text, blocks, codes))]
   check_decorators(text, blocks, registry)
   assigned = params_by_kernel(text, blocks, call_params)
   check_params(text, blocks, assigned, registry)
   memories = memories_by_kernel(text, blocks, call_memories, registry)
   check_local_sources(text, blocks, registry, path, per_block)
-  canonical_transfer_helpers(registry, per_block)
   calls, started = call_edits(text, blocks, quoted, {on_process[0]} if on_process else set(), registry, assigned, memories)
   edits = []
   declarations = declare_struct_types(text, blocks) + needed_externs(registry, path) + needed_prototypes(registry, path)
