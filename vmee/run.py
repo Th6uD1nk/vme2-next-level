@@ -10,14 +10,14 @@ from vmee.machine import Emulator
 from vmee.trace import replay
 
 
-def choose_source(sources, identifier):
+def choose_source(sources, identifier, compat=None):
   having = [(path, text) for path, text in sources if identifier in emulation_ids(text)]
   if len(having) == 1:
     return having[0]
   if len(having) > 1:
     raise ValueError(f"the @emulate \"{identifier}\" is in {' and '.join(path for path, _ in having)}")
   if len(sources) == 1:
-    chosen_emulation(sources[0][1], identifier)
+    chosen_emulation(sources[0][1], identifier, compat=compat)
   known = ", ".join(id_ for _, text in sources for id_ in emulation_ids(text))
   raise ValueError(f"no @emulate with the id '{identifier}' ({known if known else 'there is no @emulate in these files'})")
 
@@ -65,7 +65,7 @@ def arrays_text(emulator, table):
 
 def run_emulation(text, identifier, trace_path=None, others=(), compat=None, uses=(), verbose=False):
   note = (lambda msg: print(f"vmeemu: {msg}", file=sys.stderr, flush=True)) if verbose else (lambda msg: None)
-  steps = len(chosen_emulation(text, identifier)["steps"])
+  steps = len(chosen_emulation(text, identifier, compat=compat)["steps"])
   emulator = Emulator()
   traces = []
   with tempfile.TemporaryDirectory() as folder:

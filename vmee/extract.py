@@ -11,8 +11,8 @@ from vmeg.scanner import tokens
 from vmeg.vmecalls import finish_calls
 
 
-def chosen_emulation(text, identifier):
-  chosen = emulations(text, identifier)
+def chosen_emulation(text, identifier, compat=None):
+  chosen = emulations(text, identifier, compat=compat)
   if not chosen:
     known = ", ".join(emulation_ids(text))
     raise ValueError(f"no @emulate with the id '{identifier}' ({known if known else 'there is no @emulate in this file'})")
@@ -20,7 +20,7 @@ def chosen_emulation(text, identifier):
 
 
 def kernel_code(text, identifier, compat=None):
-  emulation = chosen_emulation(text, identifier)
+  emulation = chosen_emulation(text, identifier, compat=compat)
   blocks = find_blocks(text)
   return "\n\n".join(generate(text, block, None, compat) for name in emulation["kernels"] for block in blocks if block[0] == "kernel" and kernel_name(text, block) == name)
 
@@ -33,8 +33,8 @@ def other_declaration(others, source, pointers=False):
   return None
 
 
-def array_declarations(text, identifier, others=(), uses=(), pointers=False, also=()):
-  emulation = chosen_emulation(text, identifier)
+def array_declarations(text, identifier, others=(), uses=(), pointers=False, also=(), compat=None):
+  emulation = chosen_emulation(text, identifier, compat=compat)
   blocks = find_blocks(text)
   available = {"global": declarations(text, list(tokens(text)), 0, "Buffer", pointers), "local": []}
   for file in (text, *others):
@@ -80,10 +80,10 @@ def pointer_target(declaration, name, macros=()):
   return None
 
 
-def pointer_bindings(text, identifier, others=(), uses=()):
-  emulation = chosen_emulation(text, identifier)
+def pointer_bindings(text, identifier, others=(), uses=(), compat=None):
+  emulation = chosen_emulation(text, identifier, compat=compat)
   read = {entry[3] for qualifier in ("global", "local") for entry in emulation[qualifier] + emulation["stores"][qualifier]}
-  found = array_declarations(text, identifier, others, (), True)
+  found = array_declarations(text, identifier, others, (), True, compat=compat)
   used = dict(uses)
   macros = {re.match(r"\w+", name).group() for source in (text, *others) for name, _ in defines(source)}
   bindings = {}
@@ -98,8 +98,8 @@ def binding_arrays(bindings):
   return [target for target in bindings.values() if isinstance(target, str)]
 
 
-def memory_declarations(text, identifier):
-  emulation = chosen_emulation(text, identifier)
+def memory_declarations(text, identifier, compat=None):
+  emulation = chosen_emulation(text, identifier, compat=compat)
   available = [dict(declaration, where="global") for declaration in declarations(text, list(tokens(text)), 0, "Memory")]
   if emulation["form"] == "block":
     available += [dict(declaration, where="local") for declaration in declarations(text, enclosing_function_tokens(text, emulation["at"]), 1, "Memory")]
@@ -122,13 +122,13 @@ def memory_text(declaration):
   return text
 
 
-def declared_parts(text, identifier, others=(), uses=()):
-  _, bindings = pointer_bindings(text, identifier, others, uses)
-  arrays = array_declarations(text, identifier, others, [pair for pair in uses if pair[0] not in bindings], False, binding_arrays(bindings) + declared_memories(text, identifier))
+def declared_parts(text, identifier, others=(), uses=(), compat=None):
+  _, bindings = pointer_bindings(text, identifier, others, uses, compat=compat)
+  arrays = array_declarations(text, identifier, others, [pair for pair in uses if pair[0] not in bindings], False, binding_arrays(bindings) + declared_memories(text, identifier, compat=compat), compat=compat)
   for declaration in arrays:
     if declaration["extern"]:
       raise ValueError(f"the array {', '.join(declaration['names'])} of the @emulate \"{identifier}\" is declared extern and no file defines it")
-  emulation = chosen_emulation(text, identifier)
+  emulation = chosen_emulation(text, identifier, compat=compat)
   declared = {name for declaration in arrays for name in declaration["names"]}
   for source in dict.fromkeys(entry[3] for qualifier in ("global", "local") for entry in emulation[qualifier] + emulation["stores"][qualifier]):
     if source not in declared and source not in bindings:
@@ -160,8 +160,8 @@ def buffer_text(declaration):
     raise ValueError(f"line {declaration['line']}: {e}") from None
 
 
-def declare_blocks(text, identifier):
-  emulation = chosen_emulation(text, identifier)
+def declare_blocks(text, identifier, compat=None):
+  emulation = chosen_emulation(text, identifier, compat=compat)
   searched = [text[block[1]:block[3]] for block in find_blocks(text) if block[0] == "kernel" and kernel_name(text, block) in emulation["kernels"]] + [statement for statements in emulation["bodies"] for statement in statements]
   blocks = [(block, {base_name(statement[1]) for statement in declare_statements(text, block)}) for block in find_blocks(text) if block[0] == "declare"]
   found = []
@@ -177,8 +177,8 @@ def declare_blocks(text, identifier):
   return sorted(found)
 
 
-def declared_memories(text, identifier):
-  return [transfer["memory"] for block in declare_blocks(text, identifier) for _, _, transfer in declare_transfers(text, block)]
+def declared_memories(text, identifier, compat=None):
+  return [transfer["memory"] for block in declare_blocks(text, identifier, compat=compat) for _, _, transfer in declare_transfers(text, block)]
 
 
 def declared_transfer_parts(text, emulation):
@@ -195,10 +195,10 @@ def declared_transfer_parts(text, emulation):
 
 
 def host_source(text, identifier, others=(), compat=None, uses=()):
-  arrays, parts = declared_parts(text, identifier, others, uses)
-  _, bindings = pointer_bindings(text, identifier, others, uses)
+  arrays, parts = declared_parts(text, identifier, others, uses, compat=compat)
+  _, bindings = pointer_bindings(text, identifier, others, uses, compat=compat)
   uses = [pair for pair in uses if pair[0] not in bindings]
-  emulation = chosen_emulation(text, identifier)
+  emulation = chosen_emulation(text, identifier, compat=compat)
   declared = {name for declaration in arrays for name in declaration["names"]}
   parts += [buffer_text(declaration) for declaration in arrays]
   parts += [f"volatile u32* {name};" for name in sorted(bindings)]
@@ -214,7 +214,7 @@ def host_source(text, identifier, others=(), compat=None, uses=()):
     + "}"
   )
   parts += [f'static_assert(sizeof({replaced}) == sizeof({used}), "--use {replaced}={used}: the two arrays must have the same size");' for replaced, used in uses]
-  parts += [memory_text(declaration) for declaration in memory_declarations(text, identifier)]
+  parts += [memory_text(declaration) for declaration in memory_declarations(text, identifier, compat=compat)]
   entries = ", ".join(f'{{"{name}", (u32*){name}, (u32)(sizeof({name}) / 4)}}' for name in sorted(declared))
   parts.append(
     "static void vmegLoadArrays(const char* path) {\n"
@@ -270,7 +270,7 @@ INCLUDES = '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include 
 
 
 def host_main(text, identifier, compat=None):
-  emulation = chosen_emulation(text, identifier)
+  emulation = chosen_emulation(text, identifier, compat=compat)
   registry = project_registry([("", text)], set(emulation["kernels"]), compat=compat)
   steps = list(zip(emulation["steps"], emulation["pairs"], emulation["memories"], emulation["after"]))
   blocks = "".join(

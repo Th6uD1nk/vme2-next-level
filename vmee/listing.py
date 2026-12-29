@@ -42,12 +42,12 @@ def load_links(loads, scope):
   return [(*link[:4], load["line"], link[4]) for load in loads if load["scope"] == scope for link in load["links"]]
 
 
-def kernel_pieces(text, blocks, name, id_):
+def kernel_pieces(text, blocks, name, id_, compat=None):
   kernel = next((block for block in blocks if block[0] == "kernel" and kernel_name(text, block) == name), None)
   if kernel is None:
     raise ValueError(f"the kernel {name} of the @emulate \"{id_}\" is not defined in this file")
   mode = kernel_mode(text, kernel)
-  loads, stores = kernel_transfers(kernel_statements(text, kernel, {}), known_macros(text, kernel[1]), name, mode == "extended", mode == "pipeline")
+  loads, stores = kernel_transfers(kernel_statements(text, kernel, {}), known_macros(text, kernel[1]), name, mode == "extended", mode == "pipeline", compat=compat)
   return kernel, loads, stores
 
 
@@ -67,9 +67,9 @@ def mark_steps(mode):
   return ("build", "config", "exec") if mode == "memory" else ("config", "exec")
 
 
-def emulation_entry(text, blocks, id_, steps, first, last, local, pairs=None, memories=None, sequences=None, after=None, bodies=None):
+def emulation_entry(text, blocks, id_, steps, first, last, local, pairs=None, memories=None, sequences=None, after=None, bodies=None, compat=None):
   names = list(dict.fromkeys(name for name, _ in steps))
-  pieces = {name: kernel_pieces(text, blocks, name, id_) for name in names}
+  pieces = {name: kernel_pieces(text, blocks, name, id_, compat=compat) for name in names}
   modes = {name: kernel_mode(text, pieces[name][0]) for name in names}
   written = [record for sequence in sequences or [] for record in sequence]
   loads = [load for name in names for load in pieces[name][1]] + [record for record in written if record["kind"] == "load"]
@@ -102,7 +102,7 @@ def emulation_ids(text):
 
 
 @lru_cache(maxsize=16)
-def emulations(text, wanted=None):
+def emulations(text, wanted=None, compat=None):
   blocks = find_blocks(text)
   found = []
   for k, block in enumerate(blocks):
@@ -113,7 +113,7 @@ def emulations(text, wanted=None):
     if block[0] == "emulate":
       kernel = blocks[k + 1]
       name = kernel_name(text, kernel)
-      entry = emulation_entry(text, blocks, id_, [(name, ())], text.count("\n", 0, kernel[1]) + 1, text.count("\n", 0, kernel[3] - 1) + 1, declared_names(text, blocks, name)["local"])
+      entry = emulation_entry(text, blocks, id_, [(name, ())], text.count("\n", 0, kernel[1]) + 1, text.count("\n", 0, kernel[3] - 1) + 1, declared_names(text, blocks, name)["local"], compat=compat)
       found.append(dict(entry, form="mark"))
     elif block[0] == "emulate-block":
       close = next(other for other in blocks[k + 1:] if other[0] == "emulate-block-end")
@@ -128,7 +128,7 @@ def emulations(text, wanted=None):
       memories = [kept[other[1]][i] if i < len(kept[other[1]]) and kept[other[1]][i] != "auto" else None for other in inside for i in range(len(decorator_calls(text, other)))]
       function = enclosing_function_tokens(text, block[1])
       local = set().union(*(visible_buffer_names(function, other[1]) for other in inside))
-      entry = emulation_entry(text, blocks, id_, steps, text.count("\n", 0, block[1]) + 1, text.count("\n", 0, close[3] - 1) + 1, local, pairs, memories, sequences, after, bodies)
+      entry = emulation_entry(text, blocks, id_, steps, text.count("\n", 0, block[1]) + 1, text.count("\n", 0, close[3] - 1) + 1, local, pairs, memories, sequences, after, bodies, compat=compat)
       found.append(dict(entry, form="block", at=block[1]))
   return found
 

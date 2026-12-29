@@ -77,7 +77,7 @@ def main(argv=None):
       return 0
     if args.run is not None:
       args.run = variant_id(sources, args.run, args.index)
-      path, text = choose_source(sources, args.run)
+      path, text = choose_source(sources, args.run, args.compat)
       where = path
       others = [other for other_path, other in sources if other_path != path]
       emulator = run_emulation(text, args.run, args.trace, others, args.compat, uses, verbose=args.verbose)

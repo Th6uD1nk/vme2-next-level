@@ -1500,8 +1500,8 @@ def block_statement_records(text, blocks):
   return found, per_block, call_params, call_memories
 
 
-def kernel_transfers(statements, macros=None, owner=None, extended=False, pipeline=False):
-  state = run_statements(statements, macros, owner, None, extended, pipeline)[1]
+def kernel_transfers(statements, macros=None, owner=None, extended=False, pipeline=False, compat=None):
+  state = run_statements(statements, macros, owner, compat, extended, pipeline)[1]
   return state["loads"], state["stores"]
 
 
