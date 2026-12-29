@@ -266,7 +266,7 @@ def host_source(text, identifier, others=(), compat=None, uses=()):
   return finish_calls("\n\n".join(parts) + "\n")
 
 
-INCLUDES = '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include "hw-trace.h"\n#include "me-core-mapper.h"\n#include <me-core-mapper/vme-lib.h>\n#include <me-core-mapper/vme-fu-opcodes.h>\n'
+INCLUDES = '#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include "hw-trace.h"\n#include "me-core-mapper.h"\n#include "me-lib.h"\n#include <me-core-mapper/vme-lib.h>\n#include <me-core-mapper/vme-fu-opcodes.h>\n'
 
 
 def host_main(text, identifier, compat=None):
