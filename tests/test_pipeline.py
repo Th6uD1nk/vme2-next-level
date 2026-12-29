@@ -501,6 +501,40 @@ class PipelineCodegenTest(unittest.TestCase):
       self.assertEqual([e.memory[t["oB"] + 4 * i] for i in range(4)], [0x500, 0, 0x500, 0])
       self.assertEqual([e.memory[t["oC"] + 4 * i] for i in range(4)], [0, 0x500, 0, 0x500])
 
+  def test_pipeline_fat_min_max_and_shift(self):
+    import os, tempfile
+    from vmegc import translate
+    from vmee.run import array_table, run_emulation
+    a_vals = [-500, -1, 0, 1, 42, 1000, -12345, 77777]
+    b_vals = [300, -5, 0, 2, -42, 999, -54321, 88888]
+    src = (
+      "volatile Buffer p0[8] = {-500, -1, 0, 1, 42, 1000, -12345, 77777}, p1[8] = {300, -5, 0, 2, -42, 999, -54321, 88888}, oMin[8], oMax[8], oMinS[8], oMaxS[8];\n"
+      ".kernel k pipeline {\n  Transfer i0 = { memory: p0, count: 7 }, i1 = { memory: p1, count: 7 };\n"
+      "  Transfer t0 = { memory: oMin, count: 7 }, t1 = { memory: oMax, count: 7 }, t2 = { memory: oMinS, count: 7 }, t3 = { memory: oMaxS, count: 7 };\n"
+      "  .load { .transfer = i0; .scope = global; .offsets { .top0 = 0; } }\n  .load { .transfer = i1; .scope = global; .offsets { .top1 = 0; } }\n"
+      "  .flow { .count = 7; Slot s0 = min(top0, top1); Slot s1 = max(top0, top1); Slot s2 = min(top0, top1) >> 3; Slot s3 = max(top0, top1) >> 2; }\n"
+      "  .store { .transfer = t0; .scope = global; .from = s0; }\n  .store { .transfer = t1; .scope = global; .from = s1; }\n"
+      "  .store { .transfer = t2; .scope = global; .from = s2; }\n  .store { .transfer = t3; .scope = global; .from = s3; }\n}\n"
+      "void f(void) { @emulate \"t\" { @kernel k config | exec {} } }\n"
+    )
+    warnings = []
+    out = translate(src, find_blocks(src), "t.vmeg.c", warnings=warnings, compat="fat")
+    self.assertEqual(warnings, [])
+    self.assertNotIn("fu_code(OP_ADD)", out)
+    self.assertNotIn("fu_code(OP_SUB)", out)
+    self.assertIn("fu_code(OP_ADD_OFA)", out)
+    self.assertIn("fu_code(0x028)", out)
+    with tempfile.TemporaryDirectory() as d:
+      path = os.path.join(d, "t.trace")
+      e = run_emulation(src, "t", trace_path=path, compat="fat")
+      with open(path, encoding="utf-8") as f:
+        t = {n: a for n, (a, _) in array_table(f.read()).items()}
+      s24 = lambda x: (x & 0xffffff) - 0x1000000 if (x & 0x800000) else (x & 0xffffff)
+      self.assertEqual([s24(e.memory[t["oMin"] + 4 * i]) for i in range(8)], [min(a, b) for a, b in zip(a_vals, b_vals)])
+      self.assertEqual([s24(e.memory[t["oMax"] + 4 * i]) for i in range(8)], [max(a, b) for a, b in zip(a_vals, b_vals)])
+      self.assertEqual([s24(e.memory[t["oMinS"] + 4 * i]) for i in range(8)], [min(a, b) >> 3 for a, b in zip(a_vals, b_vals)])
+      self.assertEqual([s24(e.memory[t["oMaxS"] + 4 * i]) for i in range(8)], [max(a, b) >> 2 for a, b in zip(a_vals, b_vals)])
+
   def test_allocation_error_diagnostics(self):
     sched8 = {"count": 511, "inputs": ["TOP_0"], "output": 0, "passes": [{"pass_id": 0, "inputs": ["TOP_0"], "imports": [], "pes": [{"pe": 0, "export": 0}]}]}
     full_loads = [{"links": [(f"BASE_{b}", 1500, "", f"m{b}", False) for b in range(4)]}]
