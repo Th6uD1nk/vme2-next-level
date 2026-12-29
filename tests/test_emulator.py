@@ -1281,6 +1281,27 @@ class HalvesTransferTest(unittest.TestCase):
     emu = run_emulation(src, "c", compat="fat")
     self.assertEqual(emu.get_memory(emu.dmac[DMAC_MEMORY_ADDRESS], 4), [15, 25, 35, 45])
 
+  def test_emulations_and_host_program_propagate_compat_fat(self):
+    import vmee.listing
+    from unittest import mock
+
+    src = (
+      "volatile Buffer in[4] = { 1, 2, 3, 4 }, out[4];\n.kernel k pipeline {\n"
+      "  Transfer ti = { memory: in, count: 3 }, to = { memory: out, count: 3 };\n"
+      "  .load { .transfer = ti; .scope = global; .offsets { .top0 = 0; } }\n"
+      "  .flow { .count = 3; .slot = top0 + 1; }\n  .store { .transfer = to; .scope = global; }\n}\n"
+      "void run(void) { @emulate \"f\" { @kernel k config | exec {} } }\n"
+    )
+    emulations.cache_clear()
+    with mock.patch.object(vmee.listing, "kernel_transfers", wraps=vmee.listing.kernel_transfers) as mocked:
+      emulations(src, "f", compat="fat")
+      emulations.cache_clear()
+      host_program(src, "f", compat="fat")
+      self.assertGreaterEqual(mocked.call_count, 2)
+      for call in mocked.call_args_list:
+        compat = call.kwargs.get("compat", call.args[5] if len(call.args) > 5 else None)
+        self.assertEqual(compat, "fat")
+
 
 if __name__ == "__main__":
   unittest.main()
