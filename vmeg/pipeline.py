@@ -316,10 +316,10 @@ def lower_flow_call(expr, ops, slot_refs, compat, lower):
       lo, hi = (("num", -0x800000), c) if name == "min" else (c, ("num", 0x7fffff))
       return build_table_op("clamp", {"x": x, "low": lo, "high": hi}, ops, slot_refs, compat, lower, label=name)
     ra, rb = lower_child_op(a, ops, slot_refs, compat, lower), lower_child_op(b, ops, slot_refs, compat, lower)
-    diff = build_table_op("sub", {"a": ra, "b": rb}, ops, slot_refs, compat, lower, label=name)
+    diff = lower(("bin", "-", ra, rb), ops, slot_refs, compat)
     lo, hi = (("num", -0x800000), ("num", 0)) if name == "min" else (("num", 0), ("num", 0x7fffff))
     clamped = build_table_op("clamp", {"x": diff, "low": lo, "high": hi}, ops, slot_refs, compat, lower, label=name)
-    return build_table_op("add", {"a": rb, "b": clamped}, ops, slot_refs, compat, lower, label=name)
+    return lower(("bin", "+", rb, clamped), ops, slot_refs, compat)
   if name in FUNCTIONS:
     check_arguments(name, args)
     kind = FUNCTIONS[name]
