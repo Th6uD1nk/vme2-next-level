@@ -1269,6 +1269,18 @@ class HalvesTransferTest(unittest.TestCase):
     self.assertEqual(run_step(0x0101), [0x100, 0, 0, 0, 0, 0, 0, 0, 0x108, 0, 0, 0, 0, 0, 0, 0])
     self.assertEqual(run_step(0x0801), [0x100 + i for i in range(16)])
 
+  @unittest.skipUnless(shutil.which("g++"), "g++ is needed to build the host program")
+  def test_emulate_block_with_clear_action(self):
+    src = (
+      "volatile Buffer in[4] = { 10, 20, 30, 40 }, out[4];\n.kernel k pipeline {\n"
+      "  Transfer ti = { memory: in, count: 3 }, to = { memory: out, count: 3 };\n"
+      "  .load { .transfer = ti; .scope = global; .offsets { .top0 = 0; } }\n"
+      "  .flow { .count = 3; .slot = top0 + 5; }\n  .store { .transfer = to; .scope = global; }\n}\n"
+      "void run(void) { @emulate \"c\" { @kernel k config | exec | clear {} } }\n"
+    )
+    emu = run_emulation(src, "c", compat="fat")
+    self.assertEqual(emu.get_memory(emu.dmac[DMAC_MEMORY_ADDRESS], 4), [15, 25, 35, 45])
+
 
 if __name__ == "__main__":
   unittest.main()
